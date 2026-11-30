@@ -63,7 +63,7 @@ build-backend = "uv_build"
 [tool.uv.sources]
 llm-steward-client = { git = "https://github.com/ArthurGao/llm-steward", rev = "52a8d07ba216c1dde575d90c52795104032a3ba4", subdirectory = "sdk/python" }
 llm-steward = { git = "https://github.com/ArthurGao/llm-steward", rev = "52a8d07ba216c1dde575d90c52795104032a3ba4", subdirectory = "backend" }
-lite-aicli = { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl" }
+lite-aicli = { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.1/lite_aicli-0.2.1-py3-none-any.whl" }
 
 [tool.ruff]
 line-length = 100

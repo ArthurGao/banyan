@@ -204,7 +204,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", specifier = ">=3.1" },
-    { name = "lite-aicli", extras = ["hub"], url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl" },
+    { name = "lite-aicli", extras = ["hub"], url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.1/lite_aicli-0.2.1-py3-none-any.whl" },
     { name = "llm-steward-client", git = "https://github.com/ArthurGao/llm-steward?subdirectory=sdk%2Fpython&rev=52a8d07ba216c1dde575d90c52795104032a3ba4" },
     { name = "markdown-it-py", specifier = "==4.2.0" },
     { name = "mdit-py-plugins", specifier = "==0.6.1" },
@@ -860,14 +860,14 @@ wheels = [
 
 [[package]]
 name = "lite-aicli"
-version = "0.2.0"
-source = { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl" }
+version = "0.2.1"
+source = { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.1/lite_aicli-0.2.1-py3-none-any.whl" }
 dependencies = [
     { name = "httpx" },
     { name = "typer" },
 ]
 wheels = [
-    { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl", hash = "sha256:0d3d5ece364d623bffcf9ace458ef8cfc89a453f06632e875bd942fe4aea55ff" },
+    { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.1/lite_aicli-0.2.1-py3-none-any.whl", hash = "sha256:ed5b02185efc4a357dfbc97b66af235a744e94c676e47db8b751e3bb563b676d" },
 ]
 
 [package.optional-dependencies]
