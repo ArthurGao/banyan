@@ -964,6 +964,10 @@ VM 上只有 `notes.update` 与 `node.explain` 改走 connector。
   Codex review：一项（hub 与 worker 分开跑时重连不恢复），已修（见上）。未改：OpenAI SDK 默认对 503/429 重试两次，离线提示晚 1–3 秒；
   按服务器时区的午夜解除每日上限暂停；`last_error` 里的暂停原因是标签，不要改写。验收中发现既有问题（非 A4）：删除一个有用量记录
   指向其消息的主题时 `usage_log_message_id_fkey` 外键报错（500），测试主题因此留在本地库中。
+  **已修（2026-12-01）**：原因是"全部生成"的用量行同时指向主题、消息和生成批次，一条 DELETE 里三个 `ON DELETE SET NULL` 先后更新同一行，
+  PostgreSQL 对本语句已更新过的行重查外键，此时消息已删而 `message_id` 尚未清空。`delete_topic` 先在同一事务里把该主题的用量行三个外键
+  置空再删（不改表结构）。同日：`/assets/` 下不存在的文件回 404 而不是 app shell；前端遇到 `vite:preloadError`（旧构建的 chunk 已不在）
+  自动重载一次，一分钟内不重复。
 
 ### 之后（v2 候选）
 

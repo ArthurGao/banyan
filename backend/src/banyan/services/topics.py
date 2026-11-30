@@ -3,7 +3,7 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from banyan.errors import Conflict, NotFound, Unprocessable
@@ -18,6 +18,7 @@ from banyan.models import (
     NodeStatus,
     OutlineStatus,
     Topic,
+    UsageLog,
 )
 from banyan.services.lookup import get_or_404
 from banyan.services.outline import proposed_entries
@@ -107,6 +108,14 @@ async def delete_topic(
         Branch.node_id.in_(select(Node.id).where(Node.topic_id == topic_id)),
         deprecate=deprecate_entries,
         key=f"topic:{topic_id}",
+    )
+    # Detached here, not left to the three ON DELETE SET NULL keys: a "generate all" row points at
+    # the topic, its message and its run, and PostgreSQL re-checks the keys of a row the same
+    # statement already updated, finding the message gone before its own key is cleared.
+    await s.execute(
+        update(UsageLog)
+        .where(UsageLog.topic_id == topic_id)
+        .values(topic_id=None, message_id=None, generation_run_id=None)
     )
     await s.delete(topic)
     await s.commit()

@@ -42,6 +42,15 @@ async def test_built_files_are_served_as_they_are(served: httpx.AsyncClient) -> 
     assert "javascript" in response.headers["content-type"]
 
 
+async def test_a_missing_built_file_is_a_404_not_the_shell(served: httpx.AsyncClient) -> None:
+    # A page open since before a deploy asks for the old build's chunk: the shell as JavaScript
+    # would fail as a module with no way to tell why.
+    for path in ("/assets/BranchPage-old.js", "/assets/gone.css", "/assets/"):
+        response = await served.get(path)
+        assert response.status_code == 404, path
+        assert INDEX not in response.text, path
+
+
 async def test_the_api_keeps_its_paths_and_its_404s(served: httpx.AsyncClient) -> None:
     assert (await served.get("/health")).json()["status"] in ("ok", "degraded")
     assert (await served.get("/v1/topics")).status_code == 200

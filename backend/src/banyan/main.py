@@ -137,12 +137,16 @@ class WakesWorker:
         await self.app(scope, receive, send)
 
 
+BUILT_ASSETS = "assets"  # Vite's build.assetsDir
+
+
 def serve_frontend(app: FastAPI, dist: Path) -> None:
     """The built frontend from this process, one origin with the API (no CORS, one address on
     the phone): a file that exists is served as it is; any other page is the app shell
     (`index.html`), which routes on the client. Paths under the API's own first segments (`v1`,
     `health`, the docs, mounted apps such as `/aicli`…) stay the API's, so an unknown API path is
-    its 404, never the shell."""
+    its 404, never the shell. So does a missing file under the build's hashed assets: a page open
+    since before a deploy asks for the old build's chunk, and the shell is not that chunk."""
     root = dist.resolve()
     index = root / "index.html"
     # From the API's own description (included routers are not flattened into app.routes),
@@ -153,11 +157,14 @@ def serve_frontend(app: FastAPI, dist: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     async def frontend(path: str) -> FileResponse:
-        if path.split("/")[0] in owned:
+        first = path.split("/")[0]
+        if first in owned:
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         wanted = (root / path).resolve()
         if wanted.is_relative_to(root) and wanted.is_file():
             return FileResponse(wanted)
+        if first == BUILT_ASSETS:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
         return FileResponse(index)
 
 

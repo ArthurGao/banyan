@@ -5,11 +5,13 @@ import uuid
 from typing import Any
 
 import httpx
+from sqlalchemy import update
 
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.models import (
     Branch,
+    GenerationRun,
     Job,
     JobKind,
     Message,
@@ -332,6 +334,31 @@ async def test_deleting_a_topic_removes_its_tree_and_keeps_entries_and_usage_by_
     assert len(usage) == usage_before > 0 and all(u.topic_id is None for u in usage)
     assert (await api.get(f"/v1/topics/{topic_id}")).status_code == 404
     assert [t["id"] for t in (await api.get("/v1/topics")).json()] == []
+
+
+async def test_deleting_a_topic_keeps_the_usage_of_its_generate_all_runs(
+    api: httpx.AsyncClient, fake_llm: FakeLLM, db: Sessions
+) -> None:
+    """A "generate all" usage row points at the topic, its message and its run: all three go."""
+    topic_id = await _topic_with_proposals(api, fake_llm, db)
+    async with db() as s:
+        run = GenerationRun(
+            topic_id=uuid.UUID(topic_id), node_ids=[], token_budget=1000, estimate={}
+        )
+        s.add(run)
+        await s.flush()
+        await s.execute(update(UsageLog).values(generation_run_id=run.id))
+        await s.commit()
+    usage_before = await rows(db, UsageLog)
+    assert any(u.message_id is not None for u in usage_before)
+    deleted = await api.delete(f"/v1/topics/{topic_id}")
+    assert deleted.status_code == 200
+    usage = await rows(db, UsageLog)
+    assert len(usage) == len(usage_before)
+    assert [(u.topic_id, u.message_id, u.generation_run_id) for u in usage] == [
+        (None, None, None)
+    ] * len(usage)
+    assert (await rows(db, GenerationRun), await rows(db, Message)) == ([], [])
 
 
 async def test_deleting_a_topic_can_deprecate_its_entries_too(
