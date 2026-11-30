@@ -5,6 +5,7 @@ resources from settings and is what `banyan serve` runs.
 """
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -14,9 +15,10 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.routing import Mount
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from banyan.api import errors, system, v1
+from banyan.api import aicli, errors, system, v1
 from banyan.config import Settings
 from banyan.jobs.runner import Activity
 from banyan.llm import RoleClient, load_roles
@@ -27,8 +29,10 @@ from banyan.storage.db import create_engine, session_factory
 from banyan.tools.fetch import Fetcher
 from banyan.tools.search.tavily import TavilySearch
 from banyan.tools.web import Web, demo_web
+from banyan.worker.connector import Connector
 from banyan.worker.context import WorkerContext
 from banyan.worker.run import run as run_worker
+from banyan.worker.run import watch_connector
 from banyan.worker.sweep import sweep_stale_streams
 
 log = logging.getLogger("banyan")
@@ -74,17 +78,31 @@ def create_app(
                 configured=ctx.web is not None, faked=resolved.fakes and web is None
             )
             stop = asyncio.Event()
-            worker = (
-                asyncio.create_task(run_worker(ctx, stop, activity))
-                if resolved.run_worker
-                else None
-            )
+            tasks = []
+            if (hub := app.state.hub) is not None:
+                # The worker sees the connector; paused jobs resume when it connects (§7.1).
+                connector = Connector(
+                    aicli.online(hub, resolved),
+                    aicli.serves(ctx.llm, resolved),
+                )
+                ctx = dataclasses.replace(ctx, connector=connector)
+                tasks.append(watch_connector(ctx, activity, stop))
+            if resolved.run_worker:
+                tasks.append(
+                    asyncio.create_task(run_worker(ctx, stop, activity), name="job worker")
+                )
             try:
                 yield
             finally:
                 stop.set()
-                if worker is not None:
-                    await worker
+                for task, result in zip(
+                    tasks, await asyncio.gather(*tasks, return_exceptions=True), strict=True
+                ):
+                    if isinstance(result, BaseException) and not isinstance(
+                        result, asyncio.CancelledError
+                    ):
+                        log.error("%s ended with %s: %s", task.get_name(),
+                                  type(result).__name__, result)  # fmt: skip
 
     app = build_app(lifespan)
     activity = Activity(resolved.worker_idle_after_s)
@@ -99,6 +117,8 @@ def create_app(
             allow_headers=["Authorization", "Content-Type", "Accept", "Last-Event-ID"],
             max_age=600,
         )
+    # Before the app shell: its catch-all would answer /aicli/... otherwise.
+    aicli.mount(app, resolved)
     if resolved.frontend_dist is not None:
         serve_frontend(app, resolved.frontend_dist)
     return app
@@ -121,12 +141,14 @@ def serve_frontend(app: FastAPI, dist: Path) -> None:
     """The built frontend from this process, one origin with the API (no CORS, one address on
     the phone): a file that exists is served as it is; any other page is the app shell
     (`index.html`), which routes on the client. Paths under the API's own first segments (`v1`,
-    `health`, the docs…) stay the API's, so an unknown API path is its 404, never the shell."""
+    `health`, the docs, mounted apps such as `/aicli`…) stay the API's, so an unknown API path is
+    its 404, never the shell."""
     root = dist.resolve()
     index = root / "index.html"
     # From the API's own description (included routers are not flattened into app.routes),
     # plus the pages that describe it.
     described = [*app.openapi()["paths"], app.openapi_url, app.docs_url, app.redoc_url]
+    described += [route.path for route in app.routes if isinstance(route, Mount)]  # the hub
     owned = {first for path in described if path and (first := path.strip("/").split("/")[0])}
 
     @app.get("/{path:path}", include_in_schema=False)

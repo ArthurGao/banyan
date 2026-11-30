@@ -25,6 +25,7 @@ from tests.conftest import (
     create_branch,
     create_node,
     create_topic,
+    facade_refusal,
     rows,
     sse_events,
 )
@@ -112,6 +113,21 @@ async def test_asking_in_a_branch_sends_the_history_and_the_explanation(
     ]  # fmt: skip
     latest = (await api.get(f"/v1/branches/{branch['id']}/messages/latest")).json()
     assert (latest["content_md"], latest["status"]) == ("Use NodePort.", "done")
+
+
+async def test_an_offline_connector_streams_its_own_code_and_a_fixed_message(
+    api: httpx.AsyncClient, fake_llm: FakeLLM, db: Sessions
+) -> None:
+    fake_llm.script(Role.JUDGE_FRESHNESS, NOT_FRESH)
+    fake_llm.script(Role.NODE_EXPLAIN, facade_refusal())
+    node = await _node(api)
+    events = sse_events((await api.post(f"/v1/nodes/{node['id']}/explain")).text)
+    assert events[-1] == ("error", {
+        "code": "connector_offline",
+        "message": "node.explain failed (provider): the subscription connector is offline",
+    })  # fmt: skip
+    (message,) = (await _db(db))["messages"]
+    assert message.status == MessageStatus.FAILED  # retryable, like any failed answer
 
 
 async def test_a_failed_role_marks_the_answer_failed_with_usage_and_no_jobs(

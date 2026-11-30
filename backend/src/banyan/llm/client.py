@@ -6,11 +6,11 @@ import os
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 from pydantic_ai import Agent, AgentRunResultEvent, capture_run_messages
-from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     ModelMessage,
@@ -47,14 +47,53 @@ class ToolCalled:
     args: dict[str, Any]
 
 
+# The model is out of reach for a while, through no fault of the request (design §7.1, provider
+# `aicli`): the lite-aicli facade has no connector online, or the subscription's daily limit is
+# reached. Still kind "provider" (a stored error kind); `unavailable` says which, so a job pauses
+# instead of spending its attempts and the learner is told what to do.
+Unavailable = Literal["connector_offline", "over_limit"]
+
+
+@dataclass(frozen=True)
+class UnavailableSpec:
+    provider_type: str  # the facade's error `type`
+    code: str  # the SSE `error` / problem code (design §9)
+    text: str  # the fixed message: the provider's body is never shown for these
+
+
+UNAVAILABLE: dict[Unavailable, UnavailableSpec] = {
+    "connector_offline": UnavailableSpec(
+        "liteaicli_connector_offline", "connector_offline", "the subscription connector is offline"
+    ),
+    "over_limit": UnavailableSpec(
+        "liteaicli_over_limit", "aicli_over_limit", "the subscription's daily limit is reached"
+    ),
+}
+_BY_PROVIDER_TYPE: dict[str, Unavailable] = {
+    spec.provider_type: kind for kind, spec in UNAVAILABLE.items()
+}
+
+
 class RoleError(Exception):
     """A role call failed (design §6.4 row 7): the caller stops; nothing is retried elsewhere."""
 
-    def __init__(self, role: Role, kind: ErrorKind, detail: str) -> None:
+    def __init__(
+        self, role: Role, kind: ErrorKind, detail: str, *, unavailable: Unavailable | None = None
+    ) -> None:
+        if unavailable is not None:
+            detail = UNAVAILABLE[unavailable].text
         super().__init__(f"{role.value} failed ({kind}): {detail}")
         self.role = role
         self.kind = kind
         self.detail = detail
+        self.unavailable = unavailable
+
+    @property
+    def code(self) -> str:
+        """The client-facing error code (design §9)."""
+        if self.unavailable is not None:
+            return UNAVAILABLE[self.unavailable].code
+        return f"role_{self.kind}"
 
 
 @dataclass(frozen=True)
@@ -64,6 +103,7 @@ class RoleModel:
     provider: str
     name: str
     model: Model
+    base_url: str | None = None  # where an OpenAI-compatible provider is reached
 
 
 class RoleClient:
@@ -83,7 +123,9 @@ class RoleClient:
             spec = config.model_for(role)
             assert spec is not None  # RolesConfig validated the mapping
             provider = config.providers[spec.provider]
-            models[role] = RoleModel(spec.provider, spec.name, _build(provider, spec.name))
+            models[role] = RoleModel(
+                spec.provider, spec.name, _build(provider, spec.name), provider.base_url
+            )
         return cls(models, timeout_s=timeout_s)
 
     def roles(self) -> list[Role]:
@@ -91,6 +133,10 @@ class RoleClient:
 
     def configured(self, role: Role) -> bool:
         return role in self._models
+
+    def base_url(self, role: Role) -> str | None:
+        m = self._models.get(role)
+        return m.base_url if m else None
 
     def provenance(self, role: Role) -> str:
         m = self._model(role)
@@ -208,7 +254,9 @@ class _Attempt:
         self._row(*_tokens(messages), kind)
         if kind == "aborted":
             return exc
-        return RoleError(self.role, kind, str(exc) or type(exc).__name__)
+        return RoleError(
+            self.role, kind, str(exc) or type(exc).__name__, unavailable=_unavailable(exc)
+        )
 
     def _row(
         self, input_tokens: int | None, output_tokens: int | None, error: ErrorKind | None
@@ -240,6 +288,13 @@ def _classify(exc: BaseException) -> ErrorKind:
         # Pydantic AI's "output did not validate" (output retries are 0), or a stream's `validate`
         return "validation"
     return "provider"
+
+
+def _unavailable(exc: BaseException) -> Unavailable | None:
+    """The lite-aicli facade's refusals that mean "not now" (its error `type`)."""
+    if isinstance(exc, ModelAPIError) and exc.provider_error_type is not None:
+        return _BY_PROVIDER_TYPE.get(exc.provider_error_type)
+    return None
 
 
 def _tokens(messages: list[ModelMessage]) -> tuple[int | None, int | None]:

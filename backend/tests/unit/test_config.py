@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -100,3 +102,88 @@ def test_a_search_provider_without_its_key_fails_at_startup() -> None:
         Settings(_env_file=None, database_url=URL, api_token=TOKEN, search_provider="tavily")
     blank = Settings(_env_file=None, database_url=URL, api_token=TOKEN, search_provider="")
     assert blank.search_provider is None  # `BANYAN_SEARCH_PROVIDER=` in .env is unset
+
+
+# The lite-aicli hub (design §7.1, provider `aicli`): tokens file and account together, with the
+# facade key from LITEAICLI_FACADE_KEY (no BANYAN_ prefix: the roles file names the same variable).
+FACADE_KEY = "f" * 32
+
+
+def aicli(
+    monkeypatch: pytest.MonkeyPatch, key: str | None = FACADE_KEY, **fields: object
+) -> Settings:
+    if key is not None:
+        monkeypatch.setenv("LITEAICLI_FACADE_KEY", key)
+    return Settings(_env_file=None, database_url=URL, api_token=TOKEN, **fields)  # type: ignore[arg-type]
+
+
+def test_the_hub_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = aicli(monkeypatch, key=None)
+    assert (settings.aicli_tokens_file, settings.aicli_account, settings.aicli_facade_key) == (
+        None, None, None,
+    )  # fmt: skip
+
+
+def test_the_hub_takes_its_tokens_file_account_and_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = aicli(monkeypatch, aicli_tokens_file="/srv/hub-tokens.json", aicli_account="owner")
+    assert (str(settings.aicli_tokens_file), settings.aicli_account) == (
+        "/srv/hub-tokens.json", "owner",
+    )  # fmt: skip
+    assert settings.aicli_facade_key is not None
+    assert settings.aicli_facade_key.get_secret_value() == FACADE_KEY
+
+
+@pytest.mark.parametrize(
+    ("fields", "key", "problem"),
+    [
+        ({"aicli_tokens_file": "/srv/t.json"}, FACADE_KEY, "aicli_account is required"),
+        ({"aicli_account": "owner"}, FACADE_KEY, "aicli_tokens_file is required"),
+        ({"aicli_tokens_file": "/srv/t.json", "aicli_account": "owner"}, None,
+         "LITEAICLI_FACADE_KEY"),
+        ({"aicli_tokens_file": "/srv/t.json", "aicli_account": "owner"}, "short",
+         "at least 32"),
+        ({"aicli_tokens_file": "/srv/t.json", "aicli_account": "Owner!"}, FACADE_KEY,
+         "aicli_account\n  String should match pattern"),
+    ],
+)  # fmt: skip
+def test_a_half_configured_hub_fails_at_startup(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, str], key: str | None, problem: str
+) -> None:
+    monkeypatch.delenv("LITEAICLI_FACADE_KEY", raising=False)
+    with pytest.raises(ValidationError, match=problem):
+        aicli(monkeypatch, key=key, **fields)
+
+
+def test_the_account_rule_is_lite_aiclis() -> None:
+    from lite_aicli.protocol import ACCOUNT
+
+    from banyan.config import AICLI_ACCOUNT
+
+    assert AICLI_ACCOUNT == ACCOUNT.pattern
+
+
+ONE_PROCESS = "the lite-aicli hub resumes paused jobs in the process that runs the worker"
+
+
+def test_the_hub_needs_the_worker_in_its_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match=ONE_PROCESS):
+        aicli(monkeypatch, aicli_tokens_file="/srv/t.json", aicli_account="owner", run_worker=False)
+    assert aicli(monkeypatch, run_worker=False).run_worker is False  # without the hub: allowed
+
+
+def test_banyan_worker_refuses_to_run_apart_from_the_hub(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from typer.testing import CliRunner
+
+    from banyan.cli import app
+
+    monkeypatch.chdir(tmp_path)  # no .env here
+    for name, value in {
+        "BANYAN_DATABASE_URL": URL, "BANYAN_API_TOKEN": TOKEN, "LITEAICLI_FACADE_KEY": FACADE_KEY,
+        "BANYAN_AICLI_TOKENS_FILE": str(tmp_path / "t.json"), "BANYAN_AICLI_ACCOUNT": "owner",
+    }.items():  # fmt: skip
+        monkeypatch.setenv(name, value)
+    result = CliRunner().invoke(app, ["worker"])
+    assert result.exit_code == 2
+    assert ONE_PROCESS in result.output

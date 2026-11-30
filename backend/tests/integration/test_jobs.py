@@ -368,3 +368,39 @@ async def test_without_idle_mode_the_worker_keeps_polling(db: Sessions) -> None:
     stop.set()
     await asyncio.wait_for(worker, timeout=2)
     assert counting.claims > 5 and counting.lookahead == 0
+
+
+@pytest.mark.parametrize(
+    ("outcome", "touched"), [("waits", False), ("done", True), ("fails", True)]
+)
+async def test_only_a_job_that_ran_keeps_the_worker_awake(
+    db: Sessions, outcome: str, touched: bool
+) -> None:
+    # A job that only waits (RetryLater, e.g. a connector offline) is no activity: an idle worker
+    # must not keep a database that scales to zero awake for it (design §7.1).
+    activity = Activity(idle_after_s=0.05)
+    job_id = await add(db, "x")
+    ran = asyncio.Event()
+
+    async def handle(_: Claimed) -> None:
+        ran.set()
+        if outcome == "waits":
+            raise RetryLater("connector offline", after_s=3600)
+        if outcome == "fails":
+            raise ConnectionError("down")
+
+    await asyncio.sleep(0.1)  # idle before the job
+    woken = activity.signal()
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_worker(queue(db), {KIND: handle}, slots=1, poll_s=0.02, stop=stop, activity=activity)
+    )
+    await asyncio.wait_for(ran.wait(), 2)
+    for _ in range(100):
+        if (await job(db, job_id)).status != JobStatus.RUNNING:
+            break
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(worker, timeout=2)
+    assert woken.is_set() is touched

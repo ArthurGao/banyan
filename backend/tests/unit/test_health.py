@@ -36,6 +36,7 @@ async def test_all_ok_without_steward_configured() -> None:
         "steward": "not_configured",
         "search": "not_configured",
         "roles": {},
+        "aicli": "not_configured",
     }
 
 
@@ -72,3 +73,11 @@ async def test_steward_ok_is_ok() -> None:
 async def test_a_configured_search_is_reported_without_a_probe() -> None:
     report = await check_health(db_ok, None, search="ok")
     assert (report.status, report.checks.search) == ("ok", "ok")
+
+
+async def test_an_offline_connector_is_reported_but_never_degrades() -> None:
+    # The owner's laptop is off most of the time (design §7.1): /health and ship.sh stay ok.
+    report = await check_health(db_ok, None, aicli="unreachable")
+    assert (report.status, report.checks.aicli) == ("ok", "unreachable")
+    report = await check_health(db_ok, None, aicli="ok")
+    assert (report.status, report.checks.aicli) == ("ok", "ok")

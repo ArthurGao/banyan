@@ -1,5 +1,10 @@
 """Domain errors. The API turns them into RFC 7807 problem responses (api/errors.py)."""
 
+from typing import TYPE_CHECKING, Self
+
+if TYPE_CHECKING:
+    from banyan.llm import RoleError
+
 
 class BanyanError(Exception):
     status = 500
@@ -35,6 +40,11 @@ class RoleFailed(BanyanError):
 
     status = 502
 
-    def __init__(self, kind: str, detail: str) -> None:
+    def __init__(self, code: str, detail: str) -> None:
+        """`code`: the role error's (`role_<kind>`, or `connector_offline` and the like)."""
         super().__init__(detail)
-        self.code = f"role_{kind}"
+        self.code = code
+
+    @classmethod
+    def from_role(cls, exc: "RoleError") -> Self:
+        return cls(exc.code, str(exc))

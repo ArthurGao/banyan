@@ -232,3 +232,12 @@ async def run_next(ctx: WorkerContext, kinds: list[str] | None = None) -> str | 
     registry = handlers(ctx)
     claimed = await queue.claim(kinds or list(registry))
     return None if claimed is None else await run_one(queue, registry, claimed)
+
+
+def facade_refusal(error_type: str = "liteaicli_connector_offline", status: int = 503) -> Exception:
+    """What Pydantic AI raises for a lite-aicli facade refusal (design §7.1, provider `aicli`):
+    no connector online (503), or the daily limit (429, `liteaicli_over_limit`)."""
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    body = {"message": "no connector is online for this account", "type": error_type}
+    return ModelHTTPError(status, "claude-sonnet", body=body, provider_error_type=error_type)

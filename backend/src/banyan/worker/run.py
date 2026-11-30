@@ -8,8 +8,9 @@ import socket
 from functools import partial
 
 from banyan.jobs import JobQueue, run_worker
-from banyan.jobs.runner import Activity
+from banyan.jobs.runner import Activity, sleep_or_stop
 from banyan.models import Job, JobKind
+from banyan.worker.connector import watch
 from banyan.worker.context import WorkerContext
 from banyan.worker.handlers import handlers, settled
 from banyan.worker.sweep import sweep_stale_streams
@@ -47,6 +48,16 @@ async def run(ctx: WorkerContext, stop: asyncio.Event, activity: Activity | None
             await sweeper
 
 
+def watch_connector(
+    ctx: WorkerContext, activity: Activity, stop: asyncio.Event
+) -> asyncio.Task[None]:
+    """The connector watcher (design §7.1) for `ctx.connector`, as a task named for the logs."""
+    assert ctx.connector is not None
+    return asyncio.create_task(
+        watch(ctx.connector, queue_for(ctx), activity, stop), name="connector watcher"
+    )
+
+
 async def _sweep_forever(ctx: WorkerContext, stop: asyncio.Event, activity: Activity) -> None:
     # Only while active: an idle process has no streams of its own to go stale.
     while not stop.is_set():
@@ -61,5 +72,4 @@ async def _sweep_forever(ctx: WorkerContext, stop: asyncio.Event, activity: Acti
                 log.warning("marked %d interrupted answer(s) failed", swept)
         except Exception:
             log.exception("sweeping stale answers failed")
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=SWEEP_EVERY_S)
+        await sleep_or_stop(stop, SWEEP_EVERY_S)

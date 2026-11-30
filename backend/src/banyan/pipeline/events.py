@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
+from banyan.llm import RoleError, Unavailable
 from banyan.models import Node, Source
 
 if TYPE_CHECKING:
@@ -70,6 +71,12 @@ class DoneEvent:
 class ErrorEvent:
     code: str
     message: str
+    # Why the model was out of reach (design §7.1), for a background job to pause on; never sent.
+    unavailable: Unavailable | None = None
+
+    @classmethod
+    def from_role(cls, exc: RoleError) -> "ErrorEvent":
+        return cls(exc.code, str(exc), exc.unavailable)
 
 
 Event = PathEvent | TokenEvent | ToolEvent | CitationEvent | OutlineEvent | DoneEvent | ErrorEvent

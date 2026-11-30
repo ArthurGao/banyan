@@ -1,6 +1,7 @@
 """The worker loop: N slots claim and run jobs; a running handler keeps its lease alive."""
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -49,6 +50,12 @@ class Activity:
             await asyncio.gather(*waits, return_exceptions=True)
 
 
+async def sleep_or_stop(stop: asyncio.Event, seconds: float) -> None:
+    """Sleeps `seconds`, or less when `stop` is set meanwhile."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(stop.wait(), timeout=seconds)
+
+
 async def run_worker(
     queue: JobQueue,
     handlers: Mapping[str, Handler],
@@ -73,6 +80,12 @@ async def run_worker(
 async def run_one(queue: JobQueue, handlers: Mapping[str, Handler], job: Claimed) -> str:
     """Runs a claimed job to its next state: done, pending, dead, or lost (the lease went to
     another claim, so this handler is cancelled and leaves the job to its new holder)."""
+    status, _ = await _run(queue, handlers, job)
+    return status
+
+
+async def _run(queue: JobQueue, handlers: Mapping[str, Handler], job: Claimed) -> tuple[str, bool]:
+    """The job's next state, and whether it only waits (RetryLater: nothing ran to completion)."""
     work: asyncio.Future[None] = asyncio.ensure_future(handlers[job.kind](job))
     lease = asyncio.create_task(_keep_lease(queue, job))
     try:
@@ -83,17 +96,17 @@ async def run_one(queue: JobQueue, handlers: Mapping[str, Handler], job: Claimed
         lease.cancel()
         await asyncio.gather(work, lease, return_exceptions=True)
     if work.cancelled():
-        return "lost"
+        return "lost", False
     exc = work.exception()
     if isinstance(exc, RetryLater):
         await queue.retry_later(job, exc)
-        return "pending"
+        return "pending", True
     if exc is not None:
         status = await queue.fail(job, exc)
         log.warning("job %s (%s) failed, now %s: %s", job.id, job.kind, status, exc)
-        return status
+        return status, False
     await queue.complete(job)
-    return "done"
+    return "done", False
 
 
 async def _slot(
@@ -115,8 +128,9 @@ async def _slot(
         if job is None:
             await activity.nap(signal, await _wait_for(queue, handlers, activity, poll_s), stop)
             continue
-        status = await run_one(queue, handlers, job)
-        activity.touch()
+        status, waits = await _run(queue, handlers, job)
+        if not waits:  # a job that only waits is no activity (an idle database stays asleep)
+            activity.touch()
         if on_settled is not None:
             try:
                 await on_settled(job, status)

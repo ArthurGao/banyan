@@ -166,6 +166,21 @@ class JobQueue:
             last_error=str(exc)[:MAX_ERROR_CHARS], updated_at=func.now(),
         )  # fmt: skip
 
+    async def due_now(self, reason: str) -> int:
+        """Pending jobs that wait after a `RetryLater(reason)` become due now (what they waited
+        for has happened). Returns how many."""
+        t = self._t
+        async with self._sessions() as s:
+            result = await s.execute(
+                update(t)
+                .where(
+                    t.c.status == "pending", t.c.last_error == reason, t.c.run_after > func.now()
+                )
+                .values(run_after=func.now(), updated_at=func.now())
+            )
+            await s.commit()
+        return int(getattr(result, "rowcount", 0))
+
     async def fail(self, job: Claimed, exc: BaseException) -> str:
         """Back to `pending` with backoff, or `dead`: permanent, out of attempts, or a retry
         that would land outside the window. Returns the new status."""

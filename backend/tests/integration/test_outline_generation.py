@@ -19,7 +19,15 @@ from banyan.services import generation
 from banyan.tools.fetch import FakeFetcher
 from banyan.tools.search import FakeSearch, SearchResult
 from banyan.tools.web import Web
-from tests.conftest import API_TOKEN, Sessions, client_for, create_topic, rows, sse_events
+from tests.conftest import (
+    API_TOKEN,
+    Sessions,
+    client_for,
+    create_topic,
+    facade_refusal,
+    rows,
+    sse_events,
+)
 
 OUTLINE = {
     "nodes": [
@@ -107,6 +115,18 @@ async def test_a_failed_role_streams_an_error_records_usage_and_keeps_the_outlin
         ("outline.generate", 1, False, "validation"),
         ("outline.generate", 2, False, "validation"),
     ]
+
+
+async def test_an_offline_connector_streams_its_own_code(
+    api: httpx.AsyncClient, fake_llm: FakeLLM
+) -> None:
+    fake_llm.script(Role.OUTLINE_GENERATE, facade_refusal("liteaicli_over_limit", 429))
+    topic_id = await _topic(api)
+    events = sse_events((await api.post(f"/v1/topics/{topic_id}/outline")).text)
+    assert events[-1] == ("error", {
+        "code": "aicli_over_limit",
+        "message": "outline.generate failed (provider): the subscription's daily limit is reached",
+    })  # fmt: skip
 
 
 async def test_sse_events_carry_increasing_ids(api: httpx.AsyncClient, fake_llm: FakeLLM) -> None:

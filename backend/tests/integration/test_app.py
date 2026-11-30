@@ -64,6 +64,7 @@ async def test_health_is_ok_on_the_real_database(http: httpx.AsyncClient) -> Non
             "steward": "ok",
             "search": "not_configured",
             "roles": {"node.explain": "ok"},
+            "aicli": "not_configured",
         },
     }
 

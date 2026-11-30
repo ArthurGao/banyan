@@ -8,7 +8,7 @@ and the other changes nothing, so an abort racing a commit cannot half-apply eit
 import uuid
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -77,6 +77,23 @@ async def ended(
             await s.commit()
 
 
+async def discarded(
+    sessions: async_sessionmaker[AsyncSession], message_id: uuid.UUID, usage: UsageCollector
+) -> None:
+    """A background answer whose model was out of reach (design §7.1): its placeholder goes, so a
+    paused job leaves no trace; the attempts' usage stays (§7.2), no longer tied to a message."""
+    async with sessions() as s:
+        result = await s.execute(
+            delete(Message).where(
+                Message.id == message_id, Message.status == MessageStatus.STREAMING
+            )
+        )
+        assert isinstance(result, CursorResult)
+        if result.rowcount == 1:
+            add_usage(s, usage, detached=True)
+            await s.commit()
+
+
 async def _finish(
     s: AsyncSession, message_id: uuid.UUID, status: MessageStatus, path: list[PathEntry],
     **values: Any,
@@ -90,13 +107,14 @@ async def _finish(
     return result.rowcount == 1
 
 
-def add_usage(s: AsyncSession, usage: UsageCollector) -> None:
-    """One row per attempt (design §4), in the caller's transaction."""
+def add_usage(s: AsyncSession, usage: UsageCollector, *, detached: bool = False) -> None:
+    """One row per attempt (design §4), in the caller's transaction; `detached`: without the
+    message (it was discarded)."""
     for r in usage.records:
         s.add(
             UsageLog(
                 topic_id=r.context.topic_id,
-                message_id=r.context.message_id,
+                message_id=None if detached else r.context.message_id,
                 role=r.role,
                 provider=r.provider,
                 model=r.model,

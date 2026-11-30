@@ -73,7 +73,7 @@ async def classify(
             usage=usage,
         )  # fmt: skip
     except RoleError as exc:
-        raise RoleFailed(exc.kind, str(exc)) from exc
+        raise RoleFailed.from_role(exc) from exc
     finally:
         add_usage(s, usage)  # a failed attempt still cost tokens (design §4)
         await s.commit()

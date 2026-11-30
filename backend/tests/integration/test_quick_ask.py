@@ -12,7 +12,15 @@ from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.models import Branch, Node, NodeOrigin, UsageLog
 from banyan.services import answers
-from tests.conftest import NOT_FRESH, Sessions, create_node, create_topic, rows, sse_events
+from tests.conftest import (
+    NOT_FRESH,
+    Sessions,
+    create_node,
+    create_topic,
+    facade_refusal,
+    rows,
+    sse_events,
+)
 
 
 async def outline(api: httpx.AsyncClient) -> tuple[str, dict[str, str]]:
@@ -166,6 +174,19 @@ async def test_a_failed_classification_is_502_with_its_usage_kept(
     response = await api.post(f"/v1/topics/{topic_id}/classify", json={"question": "Q?"})
     assert (response.status_code, response.json()["title"]) == (502, "role_provider")
     assert [(u.role, u.ok) for u in await rows(db, UsageLog)] == [("node.classify", False)]
+
+
+async def test_an_offline_connector_is_a_502_with_its_own_code(
+    api: httpx.AsyncClient, fake_llm: FakeLLM
+) -> None:
+    topic_id, _ = await outline(api)
+    fake_llm.script(Role.NODE_CLASSIFY, facade_refusal())
+    response = await api.post(f"/v1/topics/{topic_id}/classify", json={"question": "Q?"})
+    body = response.json()
+    assert (response.status_code, body["title"], body["detail"]) == (
+        502, "connector_offline",
+        "node.classify failed (provider): the subscription connector is offline",
+    )  # fmt: skip
 
 
 async def test_a_quick_ask_that_cannot_start_leaves_no_node_or_branch(

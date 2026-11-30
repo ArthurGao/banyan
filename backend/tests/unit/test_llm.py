@@ -330,3 +330,68 @@ async def test_a_loop_over_its_total_token_budget_fails_as_budget() -> None:
         await collect(fake, usage, tools=[web_search], max_steps=10, max_total_tokens=150)
     assert caught.value.kind == "budget"
     assert rows(usage) == [("answer.compose", 1, False, "budget")]
+
+
+# A subscription through lite-aicli (design §7.1): the facade's refusals keep kind "provider" (a
+# stored error kind) but say why, so jobs pause and the learner sees what to do.
+OFFLINE_BODY = {"message": "no connector is online for this account; secret-ish detail",
+                "type": "liteaicli_connector_offline", "param": None, "code": None}  # fmt: skip
+
+
+def facade_error(status: int, error_type: str | None, body: object = None) -> Exception:
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    return ModelHTTPError(
+        status, "claude-sonnet", body=body or {"message": "raw provider text", "type": error_type},
+        provider_error_type=error_type,
+    )  # fmt: skip
+
+
+async def test_an_offline_connector_is_a_provider_error_that_says_so() -> None:
+    usage = UsageCollector()
+    fake = FakeLLM(
+        {Role.JUDGE_FRESHNESS: [facade_error(503, "liteaicli_connector_offline", OFFLINE_BODY)]}
+    )
+    with pytest.raises(RoleError) as failed:
+        await structured(fake, usage)
+    error = failed.value
+    assert (error.kind, error.unavailable, error.code) == (
+        "provider", "connector_offline", "connector_offline",
+    )  # fmt: skip
+    assert str(error) == "judge.freshness failed (provider): the subscription connector is offline"
+    assert "secret-ish" not in str(error) and "503" not in str(error)
+    assert rows(usage) == [("judge.freshness", 1, False, "provider")]  # one attempt, no retry
+
+
+async def test_a_daily_limit_says_so_too() -> None:
+    fake = FakeLLM({Role.JUDGE_FRESHNESS: [facade_error(429, "liteaicli_over_limit")]})
+    with pytest.raises(RoleError) as failed:
+        await structured(fake, UsageCollector())
+    assert (failed.value.unavailable, failed.value.code) == ("over_limit", "aicli_over_limit")
+    assert str(failed.value) == (
+        "judge.freshness failed (provider): the subscription's daily limit is reached"
+    )
+
+
+async def test_an_offline_connector_in_a_stream_says_so() -> None:
+    usage = UsageCollector()
+    fake = FakeLLM({Role.NODE_EXPLAIN: [facade_error(503, "liteaicli_connector_offline")]})
+    with pytest.raises(RoleError) as failed:
+        async for _ in fake.client().stream(
+            Role.NODE_EXPLAIN, instructions="", prompt="q", context=CTX, usage=usage
+        ):
+            pass
+    assert (failed.value.unavailable, failed.value.code) == (
+        "connector_offline",
+        "connector_offline",
+    )
+    assert rows(usage) == [("node.explain", 1, False, "provider")]
+
+
+@pytest.mark.parametrize("error_type", [None, "overloaded_error", "liteaicli_connector_lost"])
+async def test_other_provider_errors_keep_their_text(error_type: str | None) -> None:
+    fake = FakeLLM({Role.JUDGE_FRESHNESS: [facade_error(503, error_type)]})
+    with pytest.raises(RoleError) as failed:
+        await structured(fake, UsageCollector())
+    assert (failed.value.unavailable, failed.value.code) == (None, "role_provider")
+    assert "raw provider text" in str(failed.value)

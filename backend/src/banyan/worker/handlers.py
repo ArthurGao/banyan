@@ -4,14 +4,16 @@
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from functools import partial
+from functools import partial, wraps
 
 from banyan.errors import NotFound
 from banyan.jobs import Claimed, Handler, Permanent, RetryLater
+from banyan.llm import Role, RoleError, Unavailable
 from banyan.models import JobKind, Topic
 from banyan.pipeline.events import ErrorEvent, Event
 from banyan.services import answers, compress, episodes, notes, proposals, runs
 from banyan.steward import StewardRejected, collection_name
+from banyan.worker.connector import pause
 from banyan.worker.context import WorkerContext
 
 # Model-written entries go live without a person's look (owner decision, design §8.1).
@@ -34,7 +36,16 @@ def handlers(ctx: WorkerContext) -> dict[str, Handler]:
         registry[JobKind.KB_FEEDBACK] = partial(kb_feedback, ctx)
         registry[JobKind.KB_DEPRECATE] = partial(kb_deprecate, ctx)
         registry[JobKind.EPISODE_SUBMIT] = partial(episode_submit, ctx)
-    return registry
+    # Every kind: whichever role a job calls may be out of reach for a while (design §7.1).
+    return {kind: _waits_for_the_model(ctx, handler) for kind, handler in registry.items()}
+
+
+class ModelUnavailable(Exception):
+    """A job's model is out of reach for a while (design §7.1): the job pauses."""
+
+    def __init__(self, unavailable: Unavailable, detail: str) -> None:
+        super().__init__(detail)
+        self.unavailable: Unavailable | None = unavailable
 
 
 async def settled(ctx: WorkerContext, job: Claimed, status: str) -> None:
@@ -77,6 +88,8 @@ async def node_explain(ctx: WorkerContext, job: Claimed) -> None:
             return
         if admission == "wait":  # paused or out of budget: parked until it runs again
             raise RetryLater("the run is not running", after_s=WAITING_RUN_RETRY_S)
+    if ctx.connector_online(Role.NODE_EXPLAIN) is False:  # pause before writing anything
+        raise ModelUnavailable("connector_offline", "the connector is offline")
     async with ctx.sessions() as s:
         try:
             inp = await answers.start_explain(s, node_id)
@@ -86,10 +99,14 @@ async def node_explain(ctx: WorkerContext, job: Claimed) -> None:
             raise RetryLater("the node is being explained", after_s=BUSY_RETRY_S) from exc
     inp = inp.model_copy(update={"generation_run_id": run_id})
     last: Event | None = None
-    rt = answers.Runtime.from_settings(ctx.llm, ctx.steward, ctx.sessions, ctx.settings, ctx.web)
+    rt = answers.Runtime.from_settings(
+        ctx.llm, ctx.steward, ctx.sessions, ctx.settings, ctx.web, background=True
+    )
     async for event in answers.stream_answer(inp, rt):
         last = event
     if isinstance(last, ErrorEvent):
+        if last.unavailable is not None:
+            raise ModelUnavailable(last.unavailable, last.message)
         raise RuntimeError(f"{last.code}: {last.message}")  # retried with backoff
 
 
@@ -163,6 +180,24 @@ async def episode_submit(ctx: WorkerContext, job: Claimed) -> None:
             ctx.sessions, ctx.steward, uuid.UUID(job.payload["branch_id"]),
             user_id=ctx.settings.user_id, every=ctx.settings.episode_every,
         )  # fmt: skip
+
+
+def _waits_for_the_model(ctx: WorkerContext, handler: Handler) -> Handler:
+    """A role whose model is out of reach for a while (the lite-aicli connector offline, the
+    daily limit) pauses the job without spending an attempt (design §7.1)."""
+
+    @wraps(handler)
+    async def run(job: Claimed) -> None:
+        try:
+            await handler(job)
+        except (RoleError, ModelUnavailable) as exc:
+            if exc.unavailable is None:
+                raise
+            if exc.unavailable == "connector_offline" and ctx.connector is not None:
+                ctx.connector.paused_offline()
+            raise pause(exc.unavailable) from exc
+
+    return run
 
 
 @contextmanager

@@ -30,6 +30,9 @@ class HealthChecks(BaseModel):
     steward: CheckStatus
     search: CheckStatus
     roles: dict[str, CheckStatus]
+    # The lite-aicli connector on the owner's computer (design §7.1): informational only, it is
+    # off whenever the laptop is, so it never makes Banyan `degraded`.
+    aicli: CheckStatus = "not_configured"
 
 
 class HealthOut(BaseModel):
@@ -43,6 +46,7 @@ async def check_health(
     *,
     roles: dict[str, CheckStatus] | None = None,
     search: CheckStatus = "not_configured",
+    aicli: CheckStatus = "not_configured",
     timeout_s: float = CHECK_TIMEOUT_SECONDS,
 ) -> HealthOut:
     if steward is None:
@@ -58,6 +62,7 @@ async def check_health(
         search=search,
         # Configured roles; whether a model answers is not probed yet (design §7.2).
         roles=roles or {},
+        aicli=aicli,
     )
     return HealthOut(status=_overall(checks), checks=checks)
 

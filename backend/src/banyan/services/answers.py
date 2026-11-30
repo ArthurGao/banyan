@@ -75,6 +75,9 @@ class Runtime:
     episode_every: int = 5
     config: AnswerConfig = field(default_factory=AnswerConfig)
     web: Web | None = None
+    # A job's answer, nobody watching: when the model is out of reach (design §7.1) the placeholder
+    # is discarded instead of failed, since the job pauses and tries again.
+    background: bool = False
 
     @classmethod
     def from_settings(
@@ -84,6 +87,8 @@ class Runtime:
         sessions: async_sessionmaker[AsyncSession],
         settings: Settings,
         web: Web | None = None,
+        *,
+        background: bool = False,
     ) -> "Runtime":
         config = AnswerConfig(
             top_k=settings.retrieve_top_k, context_budget=settings.context_budget,
@@ -97,7 +102,7 @@ class Runtime:
         return cls(
             llm, steward, sessions, settings.user_id, settings.history_budget,
             stale_s=settings.stream_stale_s, config=config, web=web,
-            episode_every=settings.episode_every,
+            episode_every=settings.episode_every, background=background,
         )  # fmt: skip
 
 
@@ -241,8 +246,11 @@ async def _answer(
         await asyncio.shield(end(MessageStatus.ABORTED))  # a no-op if it was committed
         raise
     except RoleError as exc:
-        await end(MessageStatus.FAILED)
-        await queue.put(ErrorEvent(f"role_{exc.kind}", str(exc)))
+        if rt.background and exc.unavailable is not None:
+            await record.discarded(rt.sessions, inp.message_id, deps.usage)
+        else:
+            await end(MessageStatus.FAILED)
+        await queue.put(ErrorEvent.from_role(exc))
     except Exception:  # a Banyan bug: the role layer turns every model failure into RoleError
         log.exception("answer %s failed", inp.message_id)
         await end(MessageStatus.FAILED)

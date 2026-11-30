@@ -12,6 +12,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DB_SCHEMA = "banyan"
 TEST_SCHEMA_SUFFIX = "_test"
+# lite-aicli's account names (its `protocol.ACCOUNT`; config does not import it, a test compares).
+AICLI_ACCOUNT = r"[a-z0-9][a-z0-9_-]{0,62}"
+MIN_FACADE_KEY = 32  # characters, as lite-aicli asks of LITEAICLI_FACADE_KEY
+ONE_PROCESS = (
+    "the lite-aicli hub resumes paused jobs in the process that runs the worker: with "
+    "BANYAN_AICLI_TOKENS_FILE set, run the worker inside `banyan serve` (BANYAN_RUN_WORKER=true), "
+    "not as `banyan worker`"
+)
 
 
 class Settings(BaseSettings):
@@ -98,6 +106,16 @@ class Settings(BaseSettings):
     # token budget). Each request re-sends what came before, fetched pages included.
     answer_loop_tokens: int = Field(default=100_000, gt=0)
 
+    # The lite-aicli hub (design §7.1, provider `aicli`): roles on the owner's subscription through
+    # `liteaicli connect` on their computer. Both or neither; mounted at /aicli when set. One
+    # account: Banyan v1 has one user (AGENTS.md rule 11). The facade key is the provider's API key
+    # in the roles file too, hence its own variable, without the BANYAN_ prefix.
+    aicli_tokens_file: Path | None = None
+    aicli_account: str | None = Field(default=None, pattern=rf"^{AICLI_ACCOUNT}$")
+    aicli_facade_key: SecretStr | None = Field(
+        default=None, validation_alias="LITEAICLI_FACADE_KEY"
+    )
+
     @field_validator("db_schema")
     @classmethod
     def _not_a_test_schema(cls, value: str) -> str:
@@ -110,7 +128,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "steward_url", "steward_api_key", "steward_review_key", "search_provider",
-        "search_api_key", mode="before",
+        "search_api_key", "aicli_tokens_file", "aicli_account", "aicli_facade_key", mode="before",
     )  # fmt: skip
     @classmethod
     def _blank_is_unset(cls, value: Any) -> Any:
@@ -142,4 +160,24 @@ class Settings(BaseSettings):
     def _search_complete(self) -> Self:
         if self.search_provider is not None and self.search_api_key is None:
             raise ValueError("search_provider is set: search_api_key is required too")
+        return self
+
+    @model_validator(mode="after")
+    def _aicli_complete(self) -> Self:
+        if (self.aicli_tokens_file is None) != (self.aicli_account is None):
+            given, missing = (
+                ("aicli_tokens_file", "aicli_account")
+                if self.aicli_account is None
+                else ("aicli_account", "aicli_tokens_file")
+            )
+            raise ValueError(f"{given} is set: {missing} is required too (the lite-aicli hub)")
+        if self.aicli_tokens_file is not None:
+            key = self.aicli_facade_key.get_secret_value() if self.aicli_facade_key else ""
+            if len(key) < MIN_FACADE_KEY:
+                raise ValueError(
+                    "the lite-aicli hub is configured: LITEAICLI_FACADE_KEY must be set, "
+                    f"at least {MIN_FACADE_KEY} characters"
+                )
+            if not self.run_worker:
+                raise ValueError(ONE_PROCESS)
         return self

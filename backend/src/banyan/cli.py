@@ -9,7 +9,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import make_url
 
-from banyan.config import Settings
+from banyan.config import ONE_PROCESS, Settings
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -40,12 +40,17 @@ def worker() -> None:
     from banyan.main import worker_context
     from banyan.worker.run import run
 
+    settings = Settings()
+    if settings.aicli_tokens_file is not None:  # the hub lives in `banyan serve` (design §7.1)
+        typer.echo(f"banyan worker: {ONE_PROCESS}", err=True)
+        raise typer.Exit(2)
+
     async def main() -> None:
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
-        async with worker_context(Settings()) as (_, ctx):
+        async with worker_context(settings) as (_, ctx):
             await run(ctx, stop)
 
     asyncio.run(main())

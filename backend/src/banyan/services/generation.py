@@ -101,7 +101,7 @@ async def generate_outline(
         )
     except RoleError as exc:
         await save_usage(sessions, usage)
-        yield ErrorEvent(f"role_{exc.kind}", str(exc))
+        yield ErrorEvent.from_role(exc)
         return
     except (asyncio.CancelledError, GeneratorExit):
         # The client left; the attempt still cost tokens.
