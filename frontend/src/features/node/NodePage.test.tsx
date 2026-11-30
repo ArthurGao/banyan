@@ -11,9 +11,9 @@ afterEach(() => vi.restoreAllMocks())
 
 const context: TopicContext = { detail: { ...TOPIC, order: readingOrder(TOPIC.nodes) }, run: undefined }
 
-function renderNode(id: string, ctx: TopicContext = context) {
+function renderNode(id: string, ctx: TopicContext = context, status: 'failed' | 'generating' = 'failed') {
   const node = NODES.find((n) => n.id === id)
-  mockApi({ [`GET /v1/nodes/${id}`]: () => json({ node, explanation: null, explanation_status: 'failed', branches: [] }) })
+  mockApi({ [`GET /v1/nodes/${id}`]: () => json({ node, explanation: null, explanation_status: status, branches: [] }) })
   renderWithApp(
     <Routes>
       <Route path="/topics/:topicId" element={<Outlet context={ctx} />}>
@@ -51,4 +51,11 @@ test('before the outline is confirmed, the node page leads to where it is confir
   renderNode('n1', { detail: { ...draft, order: readingOrder(draft.nodes) }, run: undefined })
   const link = await screen.findByRole('link', { name: 'Confirm the outline →' })
   expect(link).toHaveAttribute('href', '/topics/t1')
+})
+
+test('an explanation a background job is writing shows as in progress', async () => {
+  renderNode('n1', context, 'generating')
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'The explanation is being generated in the background and appears when ready.',
+  )
 })

@@ -109,6 +109,7 @@ export const en: Messages = {
   branch: {
     composer: 'Ask a follow-up…',
     send: 'Send',
+    stillWriting: 'Still writing…',
     stop: 'Stop',
     allowWeb: 'Allow web search',
     close: 'Close branch',

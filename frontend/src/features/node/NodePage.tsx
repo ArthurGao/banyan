@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import type { NodeStatus } from '@/api/generated'
 import { api } from '@/api/endpoints'
 import { QueryError, QueryLoading } from '@/components/QueryState'
+import { Busy } from '@/components/StatusLine'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AskComposer, type PendingAsk } from '@/features/message/AskComposer'
@@ -113,7 +114,7 @@ function NodeView({ nodeId }: { nodeId: string }) {
         ) : (
           <StreamingMessage state={state} onStop={stop} onRetry={() => void explain()} />
         )}
-        {busyElsewhere && <p className="text-sm text-muted-foreground">{t('node.generatingElsewhere')}</p>}
+        {busyElsewhere && <Busy text={t('node.generatingElsewhere')} />}
         {confirmed && status === 'failed' && state.phase === 'idle' && (
           <div className="flex items-center gap-3 text-sm">
             <Badge variant="warn" className="h-6 px-2.5">

@@ -109,6 +109,7 @@ export const zh = {
   branch: {
     composer: '继续追问…',
     send: '发送',
+    stillWriting: '还在写…',
     stop: '停止',
     allowWeb: '允许联网',
     close: '关闭支线',

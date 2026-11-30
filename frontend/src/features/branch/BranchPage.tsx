@@ -15,8 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AskComposer, type PendingAsk } from '@/features/message/AskComposer'
 import { AssistantMessage, type Reanswer } from '@/features/message/AssistantMessage'
 import { StreamingMessage } from '@/features/message/StreamingMessage'
-import { initialStream } from '@/api/sse'
-import { StatusLine } from '@/components/StatusLine'
+import { Busy } from '@/components/StatusLine'
 import { useTopicContext } from '@/features/topic/context'
 import { toastError } from '@/lib/errors'
 import { refreshAfterAnswer, useBranch, useLatestAnswer } from '@/lib/queries'
@@ -148,7 +147,7 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
           </li>
         )}
       </ol>
-      {!live && latest.data?.status === 'streaming' && <StatusLine state={{ ...initialStream, phase: 'streaming', step: 'answer' }} label={t('branch.writing')} />}
+      {!live && latest.data?.status === 'streaming' && <Busy text={t('branch.writing')} />}
 
       <AskComposer
         className="sticky -bottom-4 border-t bg-background pt-3 pb-4 md:-bottom-6 md:pb-6"
