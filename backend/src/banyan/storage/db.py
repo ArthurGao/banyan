@@ -18,7 +18,9 @@ from sqlalchemy.schema import CreateSchema
 CONNECT_TIMEOUT_SECONDS = 5
 
 
-def create_engine(database_url: str | URL, *, schema: str) -> AsyncEngine:
+def create_engine(
+    database_url: str | URL, *, schema: str, connect_timeout_s: float = CONNECT_TIMEOUT_SECONDS
+) -> AsyncEngine:
     url = make_url(database_url)
     if url.get_backend_name() != "postgresql":
         raise ValueError(f"Banyan needs PostgreSQL, got {url.get_backend_name()!r}")
@@ -26,7 +28,7 @@ def create_engine(database_url: str | URL, *, schema: str) -> AsyncEngine:
         url,
         pool_pre_ping=True,
         connect_args={
-            "timeout": CONNECT_TIMEOUT_SECONDS,
+            "timeout": connect_timeout_s,
             "server_settings": {"search_path": f"{schema}, public"},
         },
     )

@@ -1,0 +1,15 @@
+# Banyan API + in-process worker (deploy/oracle/README.md). User unit; linger keeps it up without a login.
+[Unit]
+Description=Banyan API and worker
+After=network-online.target banyan-steward.service llmgw.service
+
+[Service]
+WorkingDirectory=%h/banyan/backend
+EnvironmentFile=%h/.config/banyan/banyan.env
+ExecStartPre=%h/.local/bin/uv run --frozen banyan migrate
+ExecStart=%h/.local/bin/uv run --frozen banyan serve --host 127.0.0.1 --port 8800
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

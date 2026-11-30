@@ -1,0 +1,19 @@
+# ~/.config/llmgw/config.yaml on the VM: only what Banyan uses (llm-gateway docs/PRIVATE_HOST.md).
+version: 1
+default_profile: claude-sub
+server:
+  host: 127.0.0.1
+  port: 8787
+  local_token_env: LLMGW_TOKEN        # set in ~/.config/llmgw/env (mode 600)
+  log_bodies: false
+profiles:
+  claude-sub:
+    backend: claude-agent-sdk
+    model: claude-sonnet-5-5
+    options: {max_concurrency: 2, timeout_s: 300, effort: medium}
+    limits: {daily_requests: 150, daily_tokens: 3000000}
+  claude-sub-haiku:                   # steward's memory extraction
+    backend: claude-agent-sdk
+    model: claude-haiku-5-5
+    options: {max_concurrency: 1, timeout_s: 120}
+    limits: {daily_requests: 150, daily_tokens: 1000000}

@@ -5,11 +5,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 
 from banyan.jobs import Claimed, JobQueue, Permanent, RetryLater
-from banyan.jobs.runner import run_one, run_worker
+from banyan.jobs.runner import Activity, run_one, run_worker
 from banyan.models import Job, JobKind, JobStatus
 from tests.conftest import Sessions, rows
 
@@ -261,3 +261,110 @@ async def test_a_handler_that_lost_its_lease_is_cancelled(db: Sessions) -> None:
     assert await run_one(q, {KIND: slow}, claimed) == "lost"
     assert cancelled.is_set()
     assert (await job(db, job_id)).locked_by == "someone-else"
+
+
+# Idle mode (deploy on a database that scales to zero): an idle worker stops querying and wakes on
+# activity or when the next job falls due.
+
+
+class CountingQueue:
+    """The real queue, counting how often the worker asks the database."""
+
+    def __init__(self, inner: JobQueue) -> None:
+        self.inner, self.claims, self.lookahead = inner, 0, 0
+
+    async def claim(self, kinds, caps=None):  # type: ignore[no-untyped-def]
+        self.claims += 1
+        return await self.inner.claim(kinds, caps)
+
+    async def next_due_s(self, kinds):  # type: ignore[no-untyped-def]
+        self.lookahead += 1
+        return await self.inner.next_due_s(kinds)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.inner, name)
+
+
+async def test_next_due_reports_the_wait_until_a_job_is_claimable(db: Sessions) -> None:
+    q = queue(db)
+    assert await q.next_due_s([KIND]) is None  # nothing waits
+    await add(db, "later", run_after=datetime.now(UTC) + timedelta(seconds=30))
+    due = await q.next_due_s([KIND])
+    assert due is not None and 25 < due <= 30
+    await add(db, "now")
+    assert await q.next_due_s([KIND]) == 0
+    assert await q.next_due_s(["other_kind"]) is None  # only the kinds it handles
+
+
+async def test_a_paused_job_is_not_due(db: Sessions) -> None:
+    # A paused or over-budget run parks its jobs at run_after = infinity (design §4).
+    parked = await add(db, "parked")
+    async with db() as s:
+        await s.execute(update(Job).where(Job.id == parked).values(run_after=text("'infinity'")))
+        await s.commit()
+    assert await queue(db).next_due_s([KIND]) is None
+
+
+async def test_an_idle_worker_stops_querying_until_woken(db: Sessions) -> None:
+    activity = Activity(idle_after_s=0.1)
+    counting = CountingQueue(queue(db))
+    seen: list[str] = []
+
+    async def handle(claimed: Claimed) -> None:
+        seen.append(claimed.idempotency_key)
+
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_worker(counting, {KIND: handle}, slots=1, poll_s=0.02, stop=stop, activity=activity)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0.4)  # active for 0.1 s, then idle
+    settled = counting.claims
+    await asyncio.sleep(0.3)
+    assert counting.claims == settled  # idle: no more claims
+    assert counting.lookahead >= 1  # it asked once when the next job falls due
+    await add(db, "x")
+    activity.touch()  # a request arrived
+    for _ in range(100):
+        if seen:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(worker, timeout=2)
+    assert seen == ["x"]
+
+
+async def test_an_idle_worker_wakes_when_a_retry_falls_due(db: Sessions) -> None:
+    activity = Activity(idle_after_s=0.05)
+    seen: list[str] = []
+
+    async def handle(claimed: Claimed) -> None:
+        seen.append(claimed.idempotency_key)
+
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_worker(queue(db), {KIND: handle}, slots=1, poll_s=0.02, stop=stop, activity=activity)
+    )
+    await asyncio.sleep(0.2)  # idle with nothing due
+    await add(db, "retry", run_after=datetime.now(UTC) + timedelta(seconds=0.3))
+    # Nobody touches the worker: an idle one sleeps until its last lookahead; the job above came
+    # after it, so wake it once as a request would (the API enqueues inside a request).
+    activity.touch()
+    for _ in range(150):
+        if seen:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(worker, timeout=2)
+    assert seen == ["retry"]
+
+
+async def test_without_idle_mode_the_worker_keeps_polling(db: Sessions) -> None:
+    counting = CountingQueue(queue(db))
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_worker(counting, {KIND: lambda c: asyncio.sleep(0)}, slots=1, poll_s=0.02, stop=stop)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0.3)
+    stop.set()
+    await asyncio.wait_for(worker, timeout=2)
+    assert counting.claims > 5 and counting.lookahead == 0

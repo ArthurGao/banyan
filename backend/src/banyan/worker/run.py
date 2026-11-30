@@ -8,6 +8,7 @@ import socket
 from functools import partial
 
 from banyan.jobs import JobQueue, run_worker
+from banyan.jobs.runner import Activity
 from banyan.models import Job, JobKind
 from banyan.worker.context import WorkerContext
 from banyan.worker.handlers import handlers, settled
@@ -28,16 +29,17 @@ def queue_for(ctx: WorkerContext) -> JobQueue:
     )
 
 
-async def run(ctx: WorkerContext, stop: asyncio.Event) -> None:
+async def run(ctx: WorkerContext, stop: asyncio.Event, activity: Activity | None = None) -> None:
+    activity = activity or Activity()
     queue = queue_for(ctx)
     registry = handlers(ctx)
     log.info("worker %s handles %s", queue.worker_id, sorted(registry))
     caps = {JobKind.NODE_EXPLAIN.value: ctx.settings.bulk_concurrency}
-    sweeper = asyncio.create_task(_sweep_forever(ctx, stop))
+    sweeper = asyncio.create_task(_sweep_forever(ctx, stop, activity))
     try:
         await run_worker(
             queue, registry, slots=ctx.settings.worker_slots, caps=caps, stop=stop,
-            on_settled=partial(settled, ctx),
+            on_settled=partial(settled, ctx), activity=activity,
         )  # fmt: skip
     finally:
         sweeper.cancel()
@@ -45,8 +47,12 @@ async def run(ctx: WorkerContext, stop: asyncio.Event) -> None:
             await sweeper
 
 
-async def _sweep_forever(ctx: WorkerContext, stop: asyncio.Event) -> None:
+async def _sweep_forever(ctx: WorkerContext, stop: asyncio.Event, activity: Activity) -> None:
+    # Only while active: an idle process has no streams of its own to go stale.
     while not stop.is_set():
+        if not activity.active:
+            await activity.nap(activity.signal(), None, stop)
+            continue
         try:
             swept = await sweep_stale_streams(
                 ctx.sessions, older_than_s=ctx.settings.stream_stale_s

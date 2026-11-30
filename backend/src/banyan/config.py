@@ -60,6 +60,15 @@ class Settings(BaseSettings):
     explain_tokens_estimate: int = Field(default=20_000, gt=0)
     # A `streaming` answer older than this belongs to a process that died; it becomes `failed`.
     stream_stale_s: float = Field(default=600.0, gt=0)
+    # A database that scales to zero (Neon, deploy/oracle): the in-process worker stops querying
+    # this long after the last request or job and sleeps until a request or the next due job.
+    # Unset: it polls every second, as on a local database.
+    worker_idle_after_s: float | None = Field(default=None, gt=0)
+    # Connecting may wake a suspended database (a few seconds); the health check waits this long.
+    db_connect_timeout_s: float = Field(default=5.0, gt=0)
+    # Origins allowed to call the API from a browser (the frontend on another host, e.g. Vercel).
+    # Empty: same origin only, the built frontend served by this process (design §11).
+    cors_origins: list[str] = []
 
     # llm-steward (design §8.1): all three or none. Unset URL means steward is not configured and
     # /health says so. The API key has scopes read+write; the review key (scope review) is used

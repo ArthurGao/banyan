@@ -11,11 +11,14 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from banyan.api import errors, system, v1
 from banyan.config import Settings
+from banyan.jobs.runner import Activity
 from banyan.llm import RoleClient, load_roles
 from banyan.llm.fakes import FakeLLM, demo_answers
 from banyan.pipeline.types import CHARS_PER_TOKEN
@@ -71,7 +74,11 @@ def create_app(
                 configured=ctx.web is not None, faked=resolved.fakes and web is None
             )
             stop = asyncio.Event()
-            worker = asyncio.create_task(run_worker(ctx, stop)) if resolved.run_worker else None
+            worker = (
+                asyncio.create_task(run_worker(ctx, stop, activity))
+                if resolved.run_worker
+                else None
+            )
             try:
                 yield
             finally:
@@ -80,9 +87,34 @@ def create_app(
                     await worker
 
     app = build_app(lifespan)
+    activity = Activity(resolved.worker_idle_after_s)
+    app.state.activity = activity
+    app.add_middleware(WakesWorker, activity=activity)
+    if resolved.cors_origins:
+        # Outermost, so a preflight is answered before the token check.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved.cors_origins,
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Accept", "Last-Event-ID"],
+            max_age=600,
+        )
     if resolved.frontend_dist is not None:
         serve_frontend(app, resolved.frontend_dist)
     return app
+
+
+class WakesWorker:
+    """Every request counts as activity, so an idle worker wakes up and polls again (pure ASGI:
+    SSE streams pass through untouched)."""
+
+    def __init__(self, app: ASGIApp, activity: Activity) -> None:
+        self.app, self.activity = app, activity
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            self.activity.touch()
+        await self.app(scope, receive, send)
 
 
 def serve_frontend(app: FastAPI, dist: Path) -> None:
@@ -117,7 +149,11 @@ async def worker_context(
 ) -> AsyncIterator[tuple[AsyncEngine, WorkerContext]]:
     """The database, the role client and steward, for the API and for `banyan worker`. Answers
     left streaming by a process that died are failed first (design §9)."""
-    engine = create_engine(settings.database_url, schema=settings.db_schema)
+    engine = create_engine(
+        settings.database_url,
+        schema=settings.db_schema,
+        connect_timeout_s=settings.db_connect_timeout_s,
+    )
     owned = _steward_from(settings) if steward is None and not settings.fakes else None
     ctx = WorkerContext(
         sessions=session_factory(engine),

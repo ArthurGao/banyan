@@ -43,3 +43,20 @@ describe('request', () => {
     expect(getToken()).toBe('keep')
   })
 })
+
+describe('API origin', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('is the page origin by default (the API serves the build)', async () => {
+    const fetch = reply(200, {})
+    await request('GET', '/v1/topics')
+    expect(fetch.mock.calls[0]![0]).toBe('/v1/topics')
+  })
+
+  it('is VITE_BANYAN_API_ORIGIN when the frontend is hosted elsewhere', async () => {
+    vi.stubEnv('VITE_BANYAN_API_ORIGIN', 'https://api.example.sslip.io/')
+    const fetch = reply(200, {})
+    await request('GET', '/v1/topics')
+    expect(fetch.mock.calls[0]![0]).toBe('https://api.example.sslip.io/v1/topics')
+  })
+})

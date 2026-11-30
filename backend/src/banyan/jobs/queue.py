@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Table, and_, exists, func, or_, select, update
+from sqlalchemy import Table, and_, exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 MAX_ERROR_CHARS = 2000
@@ -65,6 +65,27 @@ class JobQueue:
         self.retry_window = timedelta(seconds=retry_window_s)
         self.base_backoff_s = base_backoff_s
         self.max_backoff_s = max_backoff_s
+
+    async def next_due_s(self, kinds: Collection[str]) -> float | None:
+        """Seconds until a job of `kinds` can be claimed (0 when one already can): the earliest
+        pending `run_after`, or when a running job's lease expires. None when nothing waits,
+        parked jobs (`run_after = infinity`) included."""
+        t = self._t
+        due = func.least(
+            select(func.min(t.c.run_after))
+            .where(
+                t.c.kind.in_(sorted(kinds)),
+                t.c.status == "pending",
+                t.c.run_after != text("'infinity'"),
+            )
+            .scalar_subquery(),
+            select(func.min(t.c.locked_at + self.lease))
+            .where(t.c.kind.in_(sorted(kinds)), t.c.status == "running")
+            .scalar_subquery(),
+        )
+        async with self._sessions() as s:
+            wait = await s.scalar(select(func.extract("epoch", due - func.now())))
+        return None if wait is None else max(float(wait), 0.0)
 
     async def claim(
         self, kinds: Collection[str], caps: Mapping[str, int] | None = None

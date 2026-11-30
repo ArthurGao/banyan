@@ -1,5 +1,7 @@
 # 部署 Banyan（阶段一：本机 + Tailscale）
 
+> 线上部署（Oracle VM + Neon + Vercel）见 [`oracle/README.md`](oracle/README.md)。
+
 设计 §2、§12 B6。一个容器跑 API、任务 worker 和构建好的前端；数据库是同一 compose 里的 PostgreSQL + pgvector；
 llm-steward 与 Ollama 在宿主机上（它们有自己的部署，见各自仓库）。手机经 Tailscale 用 HTTPS 在浏览器里访问（PWA 暂不做）。
 

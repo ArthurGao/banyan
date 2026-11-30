@@ -18,5 +18,6 @@ export LITERAG_DATABASE_URL
 export STEWARD_KB_PROVIDER=literag STEWARD_LITERAG_MODE=inprocess
 export STEWARD_MEMORY_PROVIDER=litemem STEWARD_LITEMEM_MODE=inprocess STEWARD_MEMORY_LLM=false
 # qwen3 thinks by default: one extraction then exceeds steward's 30 s job limit (deploy/README.md §2).
-export LITEMEM_LLM__REASONING=none
+# Kept when the environment sets it (deploy/oracle: the gateway model takes no reasoning setting).
+export LITEMEM_LLM__REASONING="${LITEMEM_LLM__REASONING:-none}"
 exec "$2" run steward serve

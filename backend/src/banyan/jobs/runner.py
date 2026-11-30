@@ -1,8 +1,8 @@
 """The worker loop: N slots claim and run jobs; a running handler keeps its lease alive."""
 
 import asyncio
-import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 
 from banyan.jobs.queue import Claimed, JobQueue, RetryLater
@@ -15,6 +15,40 @@ Handler = Callable[[Claimed], Awaitable[None]]
 Settled = Callable[[Claimed, str], Awaitable[None]]
 
 
+class Activity:
+    """Whether the worker may query the database. With `idle_after_s` set (a database that scales
+    to zero, such as Neon), the worker polls only within that window after the last `touch` (a
+    request, a finished job); idle, it asks once when the next job falls due and sleeps until then
+    or until touched. Without it the worker polls forever, as before."""
+
+    def __init__(self, idle_after_s: float | None = None) -> None:
+        self.idle_after_s = idle_after_s
+        self._last = time.monotonic()
+        self._wake = asyncio.Event()
+
+    @property
+    def active(self) -> bool:
+        return self.idle_after_s is None or time.monotonic() - self._last < self.idle_after_s
+
+    def touch(self) -> None:
+        self._last = time.monotonic()
+        self._wake.set()
+        self._wake = asyncio.Event()  # waiters hold the event they started with
+
+    def signal(self) -> asyncio.Event:
+        """Taken before a claim: a touch after that point wakes the following nap."""
+        return self._wake
+
+    async def nap(self, signal: asyncio.Event, wait_s: float | None, stop: asyncio.Event) -> None:
+        waits = {asyncio.ensure_future(signal.wait()), asyncio.ensure_future(stop.wait())}
+        try:
+            await asyncio.wait(waits, timeout=wait_s, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waits:
+                w.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
+
+
 async def run_worker(
     queue: JobQueue,
     handlers: Mapping[str, Handler],
@@ -24,10 +58,15 @@ async def run_worker(
     poll_s: float = 1.0,
     stop: asyncio.Event | None = None,
     on_settled: Settled | None = None,
+    activity: Activity | None = None,
 ) -> None:
     stop = stop or asyncio.Event()
+    activity = activity or Activity()
     await asyncio.gather(
-        *(_slot(queue, handlers, caps or {}, poll_s, stop, on_settled) for _ in range(slots))
+        *(
+            _slot(queue, handlers, caps or {}, poll_s, stop, on_settled, activity)
+            for _ in range(slots)
+        )
     )
 
 
@@ -64,23 +103,40 @@ async def _slot(
     poll_s: float,
     stop: asyncio.Event,
     on_settled: Settled | None,
+    activity: Activity,
 ) -> None:
     while not stop.is_set():
+        signal = activity.signal()
         try:
             job = await queue.claim(handlers.keys(), caps)
         except Exception:
             log.exception("claiming a job failed")
             job = None
         if job is None:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=poll_s)
+            await activity.nap(signal, await _wait_for(queue, handlers, activity, poll_s), stop)
             continue
         status = await run_one(queue, handlers, job)
+        activity.touch()
         if on_settled is not None:
             try:
                 await on_settled(job, status)
             except Exception:
                 log.exception("settling job %s failed", job.id)
+
+
+async def _wait_for(
+    queue: JobQueue, handlers: Mapping[str, Handler], activity: Activity, poll_s: float
+) -> float | None:
+    """How long an empty claim sleeps: `poll_s` while active; idle, until the next job falls due
+    (None: until touched)."""
+    if activity.active:
+        return poll_s
+    try:
+        due = await queue.next_due_s(handlers.keys())
+    except Exception:
+        log.exception("looking ahead for jobs failed")
+        return poll_s
+    return None if due is None else max(due, poll_s)
 
 
 async def _keep_lease(queue: JobQueue, job: Claimed) -> None:

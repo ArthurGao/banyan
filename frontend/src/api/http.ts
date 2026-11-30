@@ -1,5 +1,12 @@
-// The one place requests are made. Same origin in production (the API serves the build, design §11);
-// the dev server proxies /v1 and /health. Errors are RFC 7807 problems (design §9).
+// The one place requests are made. Same origin by default (the API serves the build, design §11; the
+// dev server proxies /v1 and /health); VITE_BANYAN_API_ORIGIN points a build hosted elsewhere (Vercel)
+// at the API, which then allows that origin (BANYAN_CORS_ORIGINS). Errors are RFC 7807 problems (design §9).
+
+/** Read per call, so tests can stub it. */
+function url(path: string): string {
+  const origin = (import.meta.env.VITE_BANYAN_API_ORIGIN as string | undefined)?.replace(/\/+$/, '') ?? ''
+  return origin + path
+}
 
 const TOKEN_KEY = 'banyan.token'
 export const TOKEN_CLEARED = 'banyan:token-cleared'
@@ -60,7 +67,7 @@ function headers(json: boolean, accept = 'application/json'): Headers {
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: headers(body !== undefined) }
   if (body !== undefined) init.body = JSON.stringify(body)
-  const response = await fetch(path, init)
+  const response = await fetch(url(path), init)
   if (!response.ok) throw await problem(response)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
@@ -68,7 +75,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 
 /** Fetch a text body (the export HTML). */
 export async function requestText(path: string): Promise<string> {
-  const response = await fetch(path, { headers: headers(false, 'text/html') })
+  const response = await fetch(url(path), { headers: headers(false, 'text/html') })
   if (!response.ok) throw await problem(response)
   return response.text()
 }
@@ -76,7 +83,7 @@ export async function requestText(path: string): Promise<string> {
 export async function openStream(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
   const init: RequestInit = { method: 'POST', headers: headers(body !== undefined, 'text/event-stream'), signal }
   if (body !== undefined) init.body = JSON.stringify(body)
-  const response = await fetch(path, init)
+  const response = await fetch(url(path), init)
   if (!response.ok) throw await problem(response)
   return response
 }

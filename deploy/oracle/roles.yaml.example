@@ -1,0 +1,16 @@
+# ~/.config/banyan/roles.yaml on the VM: every role through the VM's llm-gateway (claude-sub).
+providers:
+  gateway: {kind: openai_compatible, base_url: "http://127.0.0.1:8787/v1", api_key_env: GATEWAY_KEY}
+models:
+  - {provider: gateway, name: claude-sub, tools: true, structured: true, context: 200000}
+roles:
+  outline.generate: gateway/claude-sub
+  node.explain: gateway/claude-sub
+  answer.compose: gateway/claude-sub
+  answer.from_kb: gateway/claude-sub
+  judge.freshness: gateway/claude-sub
+  judge.sufficiency: gateway/claude-sub
+  node.classify: gateway/claude-sub
+  branch.compress: gateway/claude-sub
+  notes.update: gateway/claude-sub
+  kb.draft_entry: gateway/claude-sub

@@ -1,0 +1,15 @@
+# llm-steward with lite-rag + lite-mem in-process, embeddings on the local Ollama, memory extraction
+# through llm-gateway (deploy/oracle/README.md). The env recipe is deploy/host/run-steward.sh.
+[Unit]
+Description=llm-steward for Banyan
+After=network-online.target ollama.service llmgw.service
+
+[Service]
+WorkingDirectory=%h/llm-steward/backend
+EnvironmentFile=%h/.config/banyan/steward.env
+ExecStart=/bin/bash %h/banyan/deploy/host/run-steward.sh %h/llm-steward/backend %h/.local/bin/uv
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

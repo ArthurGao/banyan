@@ -1,0 +1,13 @@
+# Banyan's API on the Oracle VM (deploy/oracle/README.md). The frontend is on Vercel; this host serves
+# only the API. HTTPS by Let's Encrypt (no account email) for an sslip.io name: BANYAN_API_HOST from
+# /etc/default/caddy, e.g. api.137-23-17-52.sslip.io (a systemd drop-in loads that file).
+{$BANYAN_API_HOST} {
+	# Answers stream over SSE: pass every chunk through at once, never buffer or compress them.
+	reverse_proxy 127.0.0.1:8800 {
+		flush_interval -1
+		transport http {
+			read_timeout 10m
+		}
+	}
+	header -Server
+}
