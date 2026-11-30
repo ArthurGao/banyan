@@ -868,6 +868,12 @@ export type TopicDeleted = {
  */
 export type TopicDetail = {
     /**
+     * Branches
+     *
+     * The question branches under the topic's nodes, oldest first
+     */
+    branches?: Array<BranchOut>;
+    /**
      * Latest Run Id
      *
      * The topic's most recent generation run, finished or not
@@ -1545,6 +1551,36 @@ export type GiveFeedbackResponses = {
 };
 
 export type GiveFeedbackResponse = GiveFeedbackResponses[keyof GiveFeedbackResponses];
+
+export type StopAnswerData = {
+    body?: never;
+    path: {
+        /**
+         * Message Id
+         */
+        message_id: string;
+    };
+    query?: never;
+    url: '/v1/messages/{message_id}/stop';
+};
+
+export type StopAnswerErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type StopAnswerError = StopAnswerErrors[keyof StopAnswerErrors];
+
+export type StopAnswerResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type StopAnswerResponse = StopAnswerResponses[keyof StopAnswerResponses];
 
 export type DeleteNodeData = {
     body?: never;

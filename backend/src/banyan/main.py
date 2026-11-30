@@ -24,6 +24,7 @@ from banyan.jobs.runner import Activity
 from banyan.llm import RoleClient, load_roles
 from banyan.llm.fakes import FakeLLM, demo_answers
 from banyan.pipeline.types import CHARS_PER_TOKEN
+from banyan.services.answers import RunningAnswers
 from banyan.steward import FakeSteward, HttpStewardClient, StewardClient
 from banyan.storage.db import create_engine, session_factory
 from banyan.tools.fetch import Fetcher
@@ -94,6 +95,8 @@ def create_app(
             try:
                 yield
             finally:
+                # Answers outlive their requests (design §9): nothing else ends them now.
+                await app.state.running.stop_all()
                 stop.set()
                 for task, result in zip(
                     tasks, await asyncio.gather(*tasks, return_exceptions=True), strict=True
@@ -107,6 +110,7 @@ def create_app(
     app = build_app(lifespan)
     activity = Activity(resolved.worker_idle_after_s)
     app.state.activity = activity
+    app.state.running = RunningAnswers()
     app.add_middleware(WakesWorker, activity=activity)
     if resolved.cors_origins:
         # Outermost, so a preflight is answered before the token check.

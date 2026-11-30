@@ -96,12 +96,18 @@ export const initialStream: StreamState = {
   error: null,
 }
 
+/** The answer a stream is writing, named by its first `path` event (design §9); null for any other event. */
+export function answerOf(e: StreamEvent): string | null {
+  const id = e.event === 'path' ? e.data.detail?.message_id : null
+  return typeof id === 'string' ? id : null
+}
+
 export function reduceStream(state: StreamState, e: StreamEvent): StreamState {
   switch (e.event) {
     case 'path': {
       const detail = e.data.detail ?? {}
       const next = { ...state, phase: 'streaming' as const, step: e.data.step, steps: [...state.steps, e.data] }
-      if (typeof detail.message_id === 'string') next.messageId = detail.message_id
+      next.messageId = answerOf(e) ?? state.messageId
       if (typeof detail.branch_id === 'string' && typeof detail.node_id === 'string') {
         next.placement = { branchId: detail.branch_id, nodeId: detail.node_id }
       }

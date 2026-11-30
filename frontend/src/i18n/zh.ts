@@ -85,6 +85,7 @@ export const zh = {
     moveUp: '上移',
     moveDown: '下移',
     status: { not_started: '未开始', learning: '学习中', done: '已完成' },
+    branchesOf: '「{{title}}」的支线',
     explanation: { generating: '生成中', failed: '失败 · 重试' },
     insertPrerequisite: '插入前置节点',
     doneCount: '{{done}} / {{total}} 完成',

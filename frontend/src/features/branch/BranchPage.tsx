@@ -18,6 +18,7 @@ import { StreamingMessage } from '@/features/message/StreamingMessage'
 import { Busy } from '@/components/StatusLine'
 import { useTopicContext } from '@/features/topic/context'
 import { toastError } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { refreshAfterAnswer, useBranch, useLatestAnswer } from '@/lib/queries'
 import { runStream, useStream, type StreamRunner } from '@/lib/useStream'
 
@@ -68,7 +69,8 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
   const update = useMutation({
     mutationFn: (body: BranchPatch) => api.updateBranch(branchId, body),
     onSuccess: async (b, body) => {
-      await refreshAfterAnswer(queryClient, { nodeId: b.node_id, branchId })
+      // The topic too: its outline lists the branch (renamed, moved or closed).
+      await refreshAfterAnswer(queryClient, { topicId, nodeId: b.node_id, branchId })
       if (body.node_id) {
         // The node it left lists one branch fewer.
         await refreshAfterAnswer(queryClient, { nodeId })
@@ -80,12 +82,21 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
     onError: toastError,
   })
 
+  // An answer this page is not streaming (the learner left and came back, another tab): stop it there.
+  const stopBackground = useMutation({
+    mutationFn: (messageId: string) => api.stopMessage(messageId),
+    onSuccess: refresh,
+    onError: toastError,
+  })
+
   if (branch.isPending) return <QueryLoading />
   if (branch.error) return <QueryError error={branch.error} onRetry={() => void branch.refetch()} />
   const b = branch.data.branch
   const node = detail.nodes.find((n) => n.id === b.node_id)
   const messages = branch.data.messages.filter((m) => m.status === 'done')
   const live = state.phase !== 'idle' && !(state.phase === 'done' && messages.some((m) => m.id === state.messageId))
+  const newest = latest.data
+  const unanswered = messages.at(-1)?.role === 'user'
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6" data-branch={branchId}>
@@ -147,7 +158,18 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
           </li>
         )}
       </ol>
-      {!live && latest.data?.status === 'streaming' && <Busy text={t('branch.writing')} />}
+      {!live && newest?.status === 'streaming' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Busy text={t('branch.writing')} />
+          <Button variant="outline" size="sm" disabled={stopBackground.isPending} onClick={() => { stopBackground.mutate(newest.id) }}>
+            {t('branch.stop')}
+          </Button>
+        </div>
+      )}
+      {/* The last question has no answer and none is coming: say why (a stop, a failure). */}
+      {!live && unanswered && (newest?.status === 'aborted' || newest?.status === 'failed') && (
+        <p className={cn('text-sm', newest.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{t(`branch.${newest.status}`)}</p>
+      )}
 
       <AskComposer
         className="sticky -bottom-4 border-t bg-background pt-3 pb-4 md:-bottom-6 md:pb-6"

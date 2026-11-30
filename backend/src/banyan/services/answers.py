@@ -3,17 +3,20 @@
 `start_*` runs in the request, before the stream opens: it writes the user message (ask) and the
 `streaming` placeholder in one transaction, so a second stream on the branch is a plain 409. The
 stream then runs the pipeline; the answer is committed with its usage and jobs at `done`. A client
-that disconnects cancels the model call and the placeholder becomes `aborted`, unless the answer was
-already being committed, which then completes (design §9).
+that disconnects stops watching, nothing more: the answer finishes and is committed (owner decision
+2026-12-01). Only an explicit stop, or the process shutting down, cancels the model call and makes
+the placeholder `aborted`, unless the answer was already being committed, which then completes
+(design §9).
 """
 
 import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Coroutine
 from dataclasses import dataclass, field
 from functools import partial
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -45,6 +48,7 @@ from banyan.pipeline.types import (
     WebSource,
 )
 from banyan.services import branches, outline, proposals, topics
+from banyan.services.lookup import get_or_404
 from banyan.steward import StewardReader, collection_name
 from banyan.tools.web import Web
 
@@ -60,6 +64,44 @@ class AnswerStreaming(Conflict):
 
 
 EXPLANATION_CONTEXT_CHARS = 3000
+
+
+class RunningAnswers:
+    """The answers a request started that are still running in this process, by placeholder id.
+    They outlive their request (design §9), so something has to hold them: to stop one when the
+    learner asks, and all of them when the process shuts down."""
+
+    def __init__(self) -> None:
+        self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+
+    def add(self, message_id: uuid.UUID, task: asyncio.Task[None]) -> None:
+        self._tasks[message_id] = task
+        task.add_done_callback(lambda _: self._tasks.pop(message_id, None))
+
+    async def stop(self, message_id: uuid.UUID) -> bool:
+        """Cancels the answer and waits until its placeholder is `aborted` (or its commit, already
+        started, is through). False: it is not running here."""
+        task = self._tasks.get(message_id)
+        if task is None:
+            return False
+        task.cancel()
+        await asyncio.wait([task])
+        return True
+
+    async def stop_all(self) -> None:
+        await asyncio.gather(*(self.stop(message_id) for message_id in list(self._tasks)))
+
+
+class _Feed:
+    """The answer's events on their way to the stream; dropped once nobody reads them."""
+
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue[Event | None] = asyncio.Queue()
+        self.watched = True
+
+    async def put(self, event: Event) -> None:
+        if self.watched:
+            await self.queue.put(event)
 
 
 @dataclass(frozen=True)
@@ -78,6 +120,9 @@ class Runtime:
     # A job's answer, nobody watching: when the model is out of reach (design §7.1) the placeholder
     # is discarded instead of failed, since the job pauses and tries again.
     background: bool = False
+    # Where a request's answers are held once they outlive it (design §9). None: the caller owns
+    # the answer (a job), and closing its stream cancels it.
+    running: RunningAnswers | None = None
 
     @classmethod
     def from_settings(
@@ -89,6 +134,7 @@ class Runtime:
         web: Web | None = None,
         *,
         background: bool = False,
+        running: RunningAnswers | None = None,
     ) -> "Runtime":
         config = AnswerConfig(
             top_k=settings.retrieve_top_k, context_budget=settings.context_budget,
@@ -103,6 +149,7 @@ class Runtime:
             llm, steward, sessions, settings.user_id, settings.history_budget,
             stale_s=settings.stream_stale_s, config=config, web=web,
             episode_every=settings.episode_every, background=background,
+            running=running,
         )  # fmt: skip
 
 
@@ -198,41 +245,55 @@ async def _ask_input(
     )
 
 
-async def stream_answer(inp: AskInput, rt: Runtime) -> AsyncGenerator[Event]:
-    """Runs the pipeline in a task and forwards its events. The task owns every outcome; leaving
-    the stream cancels it (design §9)."""
-    queue: asyncio.Queue[Event | None] = asyncio.Queue()
+def stream_answer(inp: AskInput, rt: Runtime) -> AsyncGenerator[Event]:
+    """Runs the pipeline in a task and forwards its events. The task owns every outcome. A
+    learner who leaves the stream only stops watching: the answer goes on to its commit, held by
+    `rt.running` until it ends or is stopped. Without `rt.running` (a job) closing the stream
+    cancels the answer, as the job itself was cancelled (design §9).
+
+    The task starts here, not at the first event read: the placeholder is already committed, and
+    a client gone before the stream was read would leave it `streaming` with nothing writing it."""
+    feed = _Feed()
     deps = Deps(
-        llm=rt.llm, steward=rt.steward, emit=queue.put, user_id=rt.user_id,
+        llm=rt.llm, steward=rt.steward, emit=feed.put, user_id=rt.user_id,
         config=rt.config, web=rt.web, expired=partial(proposals.expired_entries, rt.sessions),
     )  # fmt: skip
-    task = asyncio.create_task(_answer(inp, rt, deps, queue))
-    try:
-        while (event := await queue.get()) is not None:
-            yield event
-    finally:
-        if not task.done():  # the client went away mid-answer
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+    task = asyncio.create_task(_answer(inp, rt, deps, feed))
+    if rt.running is not None:
+        rt.running.add(inp.message_id, task)
+
+    async def events() -> AsyncGenerator[Event]:
+        try:
+            while (event := await feed.queue.get()) is not None:
+                yield event
+        finally:
+            feed.watched = False
+            if rt.running is None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    return events()
 
 
-async def _answer(
-    inp: AskInput, rt: Runtime, deps: Deps, queue: asyncio.Queue[Event | None]
-) -> None:
+async def stop(s: AsyncSession, message_id: uuid.UUID, rt: Runtime) -> None:
+    """The learner's Stop (design §9). An answer that already ended, or that this process is not
+    running (a job's), is left as it is."""
+    await get_or_404(s, Message, message_id)
+    if rt.running is not None:
+        await rt.running.stop(message_id)
+
+
+async def _answer(inp: AskInput, rt: Runtime, deps: Deps, feed: _Feed) -> None:
     async def end(status: MessageStatus) -> None:
         await record.ended(rt.sessions, inp.message_id, status, deps.usage, deps.path)
 
     alive = asyncio.create_task(_keep_alive(rt, inp.message_id))
     try:
         result = await run_ask(inp, deps)
-        commit = asyncio.ensure_future(record.done(rt.sessions, inp, result, deps.usage, deps.path))
-        try:
-            await asyncio.shield(commit)
-        except asyncio.CancelledError:
-            await commit  # the commit point: once started, it completes (design §9)
-            raise
-        await queue.put(
+        # The commit point (design §9).
+        await _through(record.done(rt.sessions, inp, result, deps.usage, deps.path))
+        await feed.put(
             DoneEvent(
                 inp.message_id,
                 result.answer.source,
@@ -243,21 +304,33 @@ async def _answer(
             )
         )
     except asyncio.CancelledError:
-        await asyncio.shield(end(MessageStatus.ABORTED))  # a no-op if it was committed
+        await _through(end(MessageStatus.ABORTED))  # a no-op if it was committed
         raise
     except RoleError as exc:
         if rt.background and exc.unavailable is not None:
-            await record.discarded(rt.sessions, inp.message_id, deps.usage)
+            await _through(record.discarded(rt.sessions, inp.message_id, deps.usage))
         else:
-            await end(MessageStatus.FAILED)
-        await queue.put(ErrorEvent.from_role(exc))
+            await _through(end(MessageStatus.FAILED))
+        await feed.put(ErrorEvent.from_role(exc))
     except Exception:  # a Banyan bug: the role layer turns every model failure into RoleError
         log.exception("answer %s failed", inp.message_id)
-        await end(MessageStatus.FAILED)
-        await queue.put(ErrorEvent("internal", "the answer failed; try again"))
+        await _through(end(MessageStatus.FAILED))
+        await feed.put(ErrorEvent("internal", "the answer failed; try again"))
     finally:
         alive.cancel()
-        queue.put_nowait(None)
+        feed.queue.put_nowait(None)
+
+
+async def _through(write: Coroutine[Any, Any, object]) -> None:
+    """Writes an answer's outcome to the end, then lets a cancellation through: a stop or a
+    shutdown that arrives mid-write must not leave the placeholder `streaming`, or a commit half
+    done (design §9)."""
+    writing = asyncio.ensure_future(write)
+    try:
+        await asyncio.shield(writing)
+    except asyncio.CancelledError:
+        await writing
+        raise
 
 
 async def _keep_alive(rt: Runtime, message_id: uuid.UUID) -> None:

@@ -93,6 +93,9 @@ export const api = {
     request<MessageOut>('POST', `/v1/messages/${messageId}/feedback`, body),
   feedbackReanswer: (messageId: string, body: FeedbackIn, onEvent: OnEvent, signal: AbortSignal) =>
     postStream(`/v1/messages/${messageId}/feedback`, body, onEvent, signal),
+  /** Stops an answer being written, here or in the background; nothing of it is kept (design §9). */
+  // keepalive: the learner may leave the page right after stopping.
+  stopMessage: (messageId: string) => request<undefined>('POST', `/v1/messages/${messageId}/stop`, undefined, { keepalive: true }),
 
   classify: (topicId: string, question: string) =>
     request<ClassifyOut>('POST', `/v1/topics/${topicId}/classify`, { question }),

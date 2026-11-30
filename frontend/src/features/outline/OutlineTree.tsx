@@ -5,11 +5,11 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { GripVertical, Loader2, MoreHorizontal } from 'lucide-react'
+import { CornerDownRight, GripVertical, Loader2, MoreHorizontal } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import type { NodeOut, NodeStatus } from '@/api/generated'
+import type { BranchOut, NodeOut, NodeStatus } from '@/api/generated'
 import { api } from '@/api/endpoints'
 import { QueryError } from '@/components/QueryState'
 import { Badge } from '@/components/ui/badge'
@@ -36,6 +36,9 @@ interface Props {
   topicId: string
   nodes: NodeOut[]
   activeNodeId?: string | undefined
+  /** The topic's question branches, listed under their nodes (design §11.2); not while editing. */
+  branches?: BranchOut[] | undefined
+  activeBranchId?: string | undefined
   editable?: boolean
   /** Background generation state per node (generation runs, design §11.2). */
   explanation?: Record<string, ExplanationState>
@@ -47,7 +50,7 @@ type Editing =
   | { kind: 'add'; parentId: string | null; position: number | null; origin: 'user' | 'prerequisite' }
   | { kind: 'delete'; node: NodeOut }
 
-export function OutlineTree({ topicId, nodes, activeNodeId, editable = false, explanation = {}, onRetry }: Props) {
+export function OutlineTree({ topicId, nodes, activeNodeId, branches = [], activeBranchId, editable = false, explanation = {}, onRetry }: Props) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -76,7 +79,7 @@ export function OutlineTree({ topicId, nodes, activeNodeId, editable = false, ex
     move.mutate({ id: a.id, parentId: a.parent_id, position: order.findIndex((n) => n.id === o.id) })
   }
 
-  // Arrow keys move focus between node links (a flat list in reading order).
+  // Arrow keys move focus between the links, nodes and their branches (a flat list in reading order).
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
     const links = [...(listRef.current?.querySelectorAll<HTMLAnchorElement>('a[data-node-link]') ?? [])]
@@ -94,6 +97,8 @@ export function OutlineTree({ topicId, nodes, activeNodeId, editable = false, ex
           item={item}
           topicId={topicId}
           active={item.node.id === activeNodeId}
+          branches={editable ? [] : branches.filter((b) => b.node_id === item.node.id)}
+          activeBranchId={activeBranchId}
           editable={editable}
           state={explanation[item.node.id]}
           onRetry={onRetry}
@@ -144,6 +149,8 @@ function Row({
   item,
   topicId,
   active,
+  branches,
+  activeBranchId,
   editable,
   state,
   onRetry,
@@ -154,6 +161,8 @@ function Row({
   item: TreeNode
   topicId: string
   active: boolean
+  branches: BranchOut[]
+  activeBranchId: string | undefined
   editable: boolean
   state: ExplanationState | undefined
   onRetry: ((nodeId: string) => void) | undefined
@@ -165,11 +174,14 @@ function Row({
   const { node } = item
   const { setNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({ id: node.id, disabled: !editable })
   const style = { transform: CSS.Transform.toString(transform), transition }
+  // On a branch's page the branch is the current page; its node stays highlighted as where it is.
+  const onBranch = branches.some((b) => b.id === activeBranchId)
+  const indent = 0.375 + node.depth * 1.125
   return (
-    <li ref={setNodeRef} style={style} role="treeitem" aria-level={node.depth + 1} aria-selected={active} aria-current={active ? 'page' : undefined}>
+    <li ref={setNodeRef} style={style} role="treeitem" aria-level={node.depth + 1} aria-selected={active} aria-current={active && !onBranch ? 'page' : undefined}>
       <div
-        className={cn('group flex items-center gap-1 rounded-md pr-1', active && 'bg-kb-soft font-semibold text-foreground', isDragging && 'opacity-60')}
-        style={{ paddingLeft: `${0.375 + node.depth * 1.125}rem` }}
+        className={cn('group flex items-center gap-1 rounded-md pr-1', active && 'font-semibold text-foreground', active && !onBranch && 'bg-kb-soft', isDragging && 'opacity-60')}
+        style={{ paddingLeft: `${indent}rem` }}
       >
         {editable && (
           <button type="button" aria-label={t('outline.dragHandle')} className="cursor-grab touch-none p-1 text-muted-foreground pointer-coarse:hidden" {...attributes} {...listeners}>
@@ -230,6 +242,33 @@ function Row({
           </DropdownMenu>
         )}
       </div>
+      {branches.length > 0 && (
+        <ul role="group" aria-label={t('outline.branchesOf', { title: node.title })}>
+          {branches.map((b) => {
+            const current = b.id === activeBranchId
+            return (
+              <li key={b.id} role="treeitem" aria-level={node.depth + 2} aria-selected={current} aria-current={current ? 'page' : undefined}>
+                <Link
+                  data-node-link
+                  to={`/topics/${topicId}/nodes/${node.id}/branches/${b.id}`}
+                  // Under the node's title: past its number and its dot.
+                  style={{ paddingLeft: `${indent + 2.875}rem` }}
+                  className={cn(
+                    'flex min-h-8 items-center gap-1.5 rounded-md py-1 pr-2 text-[13px] text-muted-foreground hover:text-foreground pointer-coarse:min-h-11',
+                    current && 'bg-kb-soft font-semibold text-foreground',
+                    b.closed_at && !current && 'opacity-70',
+                  )}
+                  title={b.title}
+                >
+                  <CornerDownRight className="size-3 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{b.title}</span>
+                  {b.closed_at && <span className="sr-only">{t('node.closed')}</span>}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {children}
     </li>
   )

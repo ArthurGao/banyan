@@ -69,7 +69,7 @@ orchestrating function does no I/O itself.
    attempt, input/output tokens (null when the provider returned none), `ok`, `error_kind` and the
    pipeline path.
 7. **Errors and streams:** an SSE stream reports a failure as an `error` event, then closes; the
-   assistant message is committed only at the `done` commit point, and a client disconnect cancels the
+   assistant message is committed only at the `done` commit point, and a client disconnect only stops the forwarding (the answer goes on to its commit, held by `RunningAnswers`); an explicit stop or a shutdown cancels the
    LLM call and marks the placeholder message `aborted` (design §9).
 8. **Migrations:** every schema change is an Alembic revision; never edit an applied revision.
 

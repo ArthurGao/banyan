@@ -42,7 +42,8 @@ src/
 3. **Every assistant message shows its source** (`kb` / `llm` / `web` / `mixed`) with a badge and its
    citations; feedback buttons ("wrong", "incomplete") are reachable with a thumb on a phone.
 4. **Streaming:** answers render progressively from SSE `token` events; `path` events update the status
-   line ("checking knowledge base…", "searching the web…"). Aborting a stream cancels the request.
+   line ("checking knowledge base…", "searching the web…"). Stop asks the server to stop the answer (`POST /messages/{id}/stop`), then lets go of the request; leaving
+   the page only lets go, and the answer is finished and saved on the server (design §9).
 5. **Theme:** CSS variables on `:root` (comp A values, design §11), light by default; dark values under `prefers-color-scheme: dark` apply only when the user picks "system"; a manual toggle
    overrides via `data-theme`.
 6. **Accessibility:** keyboard navigation for the outline tree, visible focus, touch targets ≥44px.

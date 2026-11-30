@@ -592,7 +592,7 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | PATCH | `/generation-runs/{id}` | `{action: pause|resume|cancel, add_budget}`；已结束的 run 返回 409 |
 | POST | `/generation-runs/{id}/nodes/{node_id}/retry` | 单节点重试 |
 | GET | `/topics` | 主题列表（含进度） |
-| GET | `/topics/{id}` | 主题详情 + 大纲树 + 节点状态 + `latest_run_id`（最近一次全部生成的 run，结束与否；刷新页面后前端据此取进度） |
+| GET | `/topics/{id}` | 主题详情 + 大纲树 + 节点状态 + `latest_run_id`（最近一次全部生成的 run，结束与否；刷新页面后前端据此取进度）+ `branches`（各节点的提问支线，按创建时间，不含 `main`；大纲栏据此在节点下列出支线，2026-12-01） |
 | PATCH | `/topics/{id}` | 修改标题、目标、水平、指令、状态、讲解生成方式（`explain_mode`，§5.1 第 5 步“之后可随时修改”） |
 | DELETE | `/topics/{id}` | 删除主题（§4 一致性规则）；`?deprecate_entries=true` 时在同一事务里入队 `kb_deprecate`；返回 `proposed_entry_ids` |
 | POST | `/topics/{id}/nodes` | 新增节点（可指定 parent、position、origin） |
@@ -608,7 +608,8 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | POST | `/topics/{id}/classify` | 快速提问第一步：`{question}` → `{node_id | null, confidence, confident, suggested_node?}`（JSON；模型失败 502，用量照记） |
 | POST | `/topics/{id}/quick-ask` | 快速提问第二步：`{question, node_id | new_node, allow_web}` 建支线（`new_node` 时先插入 `origin=question` 的节点）并作答（SSE，同 `/branches/{id}/ask`） |
 | POST | `/messages/{id}/feedback` | `good` / `wrong` / `incomplete` + note + `reanswer`（默认 true）；后两者且 `reanswer=true` 时触发重答（SSE），否则同步返回 |
-| GET | `/branches/{id}/messages/latest` | 流中断后取回最新一条 assistant 消息（见下方 SSE 语义） |
+| POST | `/messages/{id}/stop` | 停止一条正在写的回答（204；已结束的不变，未知 id 404；见下方 SSE 语义，2026-12-01） |
+| GET | `/branches/{id}/messages/latest` | 离开页面或流中断后取回最新一条 assistant 消息（见下方 SSE 语义） |
 | GET | `/memory` | 学习者生效的记忆（steward memories，最新在前；`?cursor=&limit=`，§8.5） |
 | PATCH | `/memory/{id}` | `{pinned}`：始终应用（每次检索都带上） |
 | DELETE | `/memory/{id}` | 删除一条记忆（204；已删除也是 204） |
@@ -642,8 +643,9 @@ error     {code, message}
 
 - 开始流式输出前先在同一事务写入 user 消息和一条 `status=streaming` 的 assistant 消息占位（无内容），返回其 `message_id`（以及 `branch_id`、`node_id`，快速提问时前端据此跳转）作为流的第一个 `path` 事件（step=scope）的 `detail.message_id`。这一步在打开流之前完成，所以 409、404 是普通 HTTP 错误，不是 `error` 事件。讲解（explain）没有 user 消息，占位写在节点的 `main` 分支上（没有就建）。
 - 作答完成后，在**一个事务**里写入 assistant 消息内容、`usage_log`、`jobs`，然后发 `done`。`done` 之前客户端看到的 token 都是未提交内容。
-- 客户端断开（含用户点"停止"）→ 服务端取消进行中的 LLM 调用，占位消息改为 `status=aborted`，已发生的 provider 调用照常记 `usage_log`（`ok=false, error_kind=aborted`），不入队任何 job。
-- 客户端断开但服务端在断开前已到达提交点 → 消息照常提交（提交一旦开始就做完，B1 实现并测试了提交中途断开）；客户端重连后用 `GET /branches/{id}/messages/latest` 取回。
+- **客户端断开不是停止**（owner 2026-12-01 决定，取代原来的"断开即取消"）：离开页面、切到别的节点、关掉标签页，服务端只是不再转发事件，回答照常写完并在提交点提交（消息、`usage_log`、jobs 一个事务）；回来后前端轮询 `GET /branches/{id}/messages/latest`（或节点的 `explanation_status`）显示"正在写"，写完显示答案。离开后这次回答的 token 照花。
+- **停止是显式的**：用户点"停止" → `POST /messages/{id}/stop` → 服务端取消进行中的 LLM 调用，占位消息改为 `status=aborted`，已发生的 provider 调用照常记 `usage_log`（`ok=false, error_kind=aborted`），不入队任何 job。停止时已到达提交点 → 消息照常提交（提交一旦开始就做完）。正在后台写的回答（不是本页面在流）也能从支线页停止。
+- 脱离请求的回答由进程内的登记表（`RunningAnswers`，占位消息 id → task）持有：停止接口按 id 取消；进程关闭时全部取消（`aborted`）；进程崩溃的残留仍由 stale-stream sweeper 标为 `failed`。停止接口只对本进程里的回答有效（v1 单进程，API 与 worker 同进程）。后台任务（`node_explain`）的流被关闭仍然取消该回答，任务的取消语义不变。大纲生成的流不变（离开即取消）。
 - 同一支线同一时刻只允许一个 `streaming` 消息；重复 POST 返回 409。
 - role 失败 → `error` 事件后关闭流，占位消息改为 `status=failed`（前端显示"重试"）。因此 `messages` 增加 `status (streaming|done|aborted|failed)`，列表与导出只取 `done`。
 - `error.code`：`role_<kind>`（`timeout`、`provider`、`validation`、`budget`），`internal`，`conflict`（大纲）；provider `aicli`（§7.1）
@@ -693,7 +695,7 @@ error     {code, message}
 
 ### 11.2 关键交互
 
-- 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点。
+- 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点；节点下缩进列出它的提问支线，点击直接进入，当前支线高亮，已关闭的弱化；编辑大纲时不显示支线（owner 2026-12-01）。
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
 - 消息：来源徽章（KB / 模型 / 联网 / 混合）、引用列表、反馈按钮；流式输出时状态行显示当前步骤。
 - 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。
@@ -968,6 +970,22 @@ VM 上只有 `notes.update` 与 `node.explain` 改走 connector。
   PostgreSQL 对本语句已更新过的行重查外键，此时消息已删而 `message_id` 尚未清空。`delete_topic` 先在同一事务里把该主题的用量行三个外键
   置空再删（不改表结构）。同日：`/assets/` 下不存在的文件回 404 而不是 app shell；前端遇到 `vite:preloadError`（旧构建的 chunk 已不在）
   自动重载一次，一分钟内不重复。
+
+### 2026-12-01 — 离开后继续生成；大纲列出支线
+
+owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）和 §11.2（大纲树）；数据模型不变。
+
+- [x] 客户端断开不再取消回答：`stream_answer` 只停止转发，task 由 `RunningAnswers` 持有到提交或被停止；`rt.background`（任务）仍是关闭即取消
+- [x] `POST /messages/{id}/stop`：取消并等到占位消息 `aborted`（或已开始的提交做完）；已结束 204 不变；未知 404
+- [x] 进程关闭时取消所有还在写的回答（lifespan）
+- [x] 前端：Stop 调停止接口再放开请求；离开页面只放开请求；支线页后台回答旁有 Stop；最后一问没有答案且不会再有时显示原因（已停止 / 失败）
+- [x] `GET /topics/{id}` 带 `branches`；大纲树在节点下列出支线，方向键也经过支线；新建、改名、移动、关闭支线后刷新主题
+- [x] 同日小改动：生成中的提示（首 token 前的占位、文末"还在写"、后台生成的转圈）、provenance 标签带 provider、删除主题的外键 500、`/assets/` 缺失回 404、旧 chunk 自动重载一次
+- [x] e2e 用自己的构建目录（`frontend/e2e/dist`），不再重建正在被 `banyan serve` 使用的 `frontend/dist`
+- 验收：后端 467 通过（ruff、mypy、import-linter 全绿），前端 122 通过（typecheck、lint），e2e 9 通过（三个视口；新增"生成中离开再回来，答案在；支线在大纲里"）。
+- **收尾记录**：/simplify（四个角度）改了：`Runtime.running` 为 None 表示调用方自己管回答（任务），不再用 `background` 判断是否脱离；"支线读在提交前、最新回答读在提交后"的补读从支线页的 effect 挪进 `useLatestAnswer`；`message_id` 的解析收成 `answerOf` 一处；支线列表不加载 `summary_md`；回答后不再多刷一次主题。未改：`branches.node_id` 没有普通索引（要迁移，单用户数据量下先不加）；`RunningAnswers.stop` 的返回值留给测试；停止逻辑留在 `useStream`（三个页面共用，且停止可能早于下一次渲染）。
+  Codex review 两项，都已修（先红后绿）：P1 回答失败正在落库时被停止，占位会停在 `streaming` 直到 sweeper——所有结局的写入都走 `_through`（开始了就写完，再放行取消）；P2 点停止后立刻离开页面，停止请求可能被浏览器取消——该请求带 `keepalive`。修复很小且不涉及 §4、§6、§8，没有再跑一次 Codex。
+  实现中发现并修的两个时序问题：客户端在读第一个事件前就断开时，回答 task 还没建，占位会一直 `streaming`（task 现在在 `stream_answer` 里立即创建）；支线页首次加载时答案恰好在两个请求之间提交，页面不再刷新（见上，`useLatestAnswer`）。
 
 ### 之后（v2 候选）
 

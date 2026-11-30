@@ -6,6 +6,7 @@ from sse_starlette import EventSourceResponse
 from banyan.api import sse
 from banyan.api.deps import AnswerRuntime, Session
 from banyan.api.schemas import (
+    BranchOut,
     ClassifyIn,
     ClassifyOut,
     ConfirmOutline,
@@ -20,7 +21,16 @@ from banyan.api.schemas import (
     TopicSummary,
     TopicUsageOut,
 )
-from banyan.services import answers, generation, outline, quick_ask, runs, topics, usage_stats
+from banyan.services import (
+    answers,
+    branches,
+    generation,
+    outline,
+    quick_ask,
+    runs,
+    topics,
+    usage_stats,
+)
 
 router = APIRouter(tags=["topics"])
 
@@ -47,6 +57,7 @@ async def get_topic(topic_id: uuid.UUID, s: Session) -> TopicDetail:
         topic=TopicOut.model_validate(topic),
         nodes=[NodeOut.model_validate(n) for n in nodes],
         latest_run_id=await runs.latest_run_id(s, topic_id),
+        branches=[BranchOut.model_validate(b) for b in await branches.topic_branches(s, topic_id)],
     )
 
 

@@ -1571,6 +1571,14 @@
       },
       "TopicDetail": {
         "properties": {
+          "branches": {
+            "description": "The question branches under the topic's nodes, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/BranchOut"
+            },
+            "title": "Branches",
+            "type": "array"
+          },
           "latest_run_id": {
             "anyOf": [
               {
@@ -2775,6 +2783,48 @@
           }
         ],
         "summary": "Give Feedback",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/v1/messages/{message_id}/stop": {
+      "post": {
+        "description": "Stops an answer that is being written: nothing of it is kept. Leaving the page does not\nstop it. An answer that already ended is left as it is.",
+        "operationId": "stop_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop Answer",
         "tags": [
           "feedback"
         ]

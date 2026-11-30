@@ -69,8 +69,9 @@ function headers(json: boolean, accept = 'application/json'): Headers {
   return h
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: headers(body !== undefined) }
+/** `keepalive`: the request is finished even if the page goes away right after sending it. */
+export async function request<T>(method: string, path: string, body?: unknown, { keepalive = false } = {}): Promise<T> {
+  const init: RequestInit = { method, headers: headers(body !== undefined), keepalive }
   if (body !== undefined) init.body = JSON.stringify(body)
   const response = await fetch(url(path), init)
   if (!response.ok) throw await problem(response)

@@ -85,6 +85,7 @@ export const en: Messages = {
     moveUp: 'Move up',
     moveDown: 'Move down',
     status: { not_started: 'Not started', learning: 'Learning', done: 'Done' },
+    branchesOf: 'Branches of {{title}}',
     explanation: { generating: 'Generating', failed: 'Failed, retry' },
     insertPrerequisite: 'Insert a prerequisite',
     doneCount: '{{done}} / {{total}} done',

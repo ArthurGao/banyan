@@ -1,8 +1,11 @@
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/http'
 import type { StreamEvent } from '@/api/sse'
 import { useStream, type StreamRunner } from '@/lib/useStream'
+import { mockApi } from '@/test/api'
+
+afterEach(() => vi.restoreAllMocks())
 
 const token = (id: string, text: string): StreamEvent => ({ id, event: 'token', data: { text } })
 const done: StreamEvent = {
@@ -86,6 +89,40 @@ describe('useStream lifetime', () => {
     })
     hook.unmount()
     await expect(running).resolves.toBe('aborted')
+  })
+
+  const answering: StreamRunner = (on, signal) =>
+    new Promise<void>((_, reject) => {
+      on({ id: '1', event: 'path', data: { step: 'scope', status: 'ok', detail: { message_id: 'm1' } } })
+      on(token('2', 'x'))
+      signal.addEventListener('abort', () => { reject(new DOMException('aborted', 'AbortError')); })
+    })
+
+  it('stop() tells the server to stop the answer, then lets go of the request', async () => {
+    const calls = mockApi({ 'POST /v1/messages/m1/stop': () => new Response(null, { status: 204 }) })
+    const hook = renderHook(() => useStream())
+    let outcome: unknown
+    await act(async () => {
+      const running = hook.result.current.start(answering)
+      hook.result.current.stop()
+      outcome = await running
+    })
+    expect(outcome).toBe('aborted')
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /v1/messages/m1/stop'])
+    // It must outlive the page: the learner may leave right after stopping.
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ method: 'POST', keepalive: true })
+  })
+
+  it('leaving the page lets go of the request without stopping the answer', async () => {
+    const calls = mockApi({})
+    const hook = renderHook(() => useStream())
+    let running!: Promise<unknown>
+    act(() => {
+      running = hook.result.current.start(answering)
+    })
+    hook.unmount()
+    await expect(running).resolves.toBe('aborted')
+    expect(calls).toEqual([])
   })
 
   it('a stream started on mount survives StrictMode remounting', async () => {

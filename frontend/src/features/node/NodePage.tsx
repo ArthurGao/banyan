@@ -184,9 +184,11 @@ function NodeView({ nodeId }: { nodeId: string }) {
 function AskHere({ topicId, nodeId }: { topicId: string; nodeId: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const create = useMutation({
     mutationFn: (ask: PendingAsk) => api.createBranch(nodeId, ask.question.slice(0, 80)),
     onSuccess: (branch, ask) => {
+      void refreshAfterAnswer(queryClient, { topicId }) // the outline lists the new branch
       void navigate(`/topics/${topicId}/nodes/${nodeId}/branches/${branch.id}`, { state: { ask } })
     },
     onError: toastError,

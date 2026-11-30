@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Outlet, Route, Routes } from 'react-router'
 import { BranchPage } from '@/features/branch/BranchPage'
@@ -42,4 +43,66 @@ test('an answer still being written (a dropped stream, another tab) appears once
   expect(await screen.findByText('An answer is being written…')).toBeInTheDocument()
   expect(await screen.findByText('Pods group containers.', {}, { timeout: 5000 })).toBeInTheDocument()
   expect(screen.queryByText('An answer is being written…')).toBeNull()
+})
+
+const renderBranch = () =>
+  renderWithApp(
+    <Routes>
+      <Route path="/topics/:topicId" element={<Outlet context={context} />}>
+        <Route path="nodes/:nodeId/branches/:branchId" element={<BranchPage />} />
+      </Route>
+    </Routes>,
+    '/topics/t1/nodes/n1/branches/b1',
+  )
+
+test('an answer being written in the background can be stopped from the page', async () => {
+  let status = 'streaming'
+  const calls = mockApi({
+    'GET /v1/branches/b1': () => json({ branch, messages: [message('m1', 'user', 'Why pods?')] }),
+    'GET /v1/branches/b1/messages/latest': () => json(message('m2', 'assistant', '', status)),
+    'POST /v1/messages/m2/stop': () => {
+      status = 'aborted'
+      return new Response(null, { status: 204 })
+    },
+  })
+  renderBranch()
+  await userEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  expect(await screen.findByText('Stopped; this answer was not saved.')).toBeInTheDocument()
+  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/v1/messages/m2/stop'])
+  expect(screen.queryByText('An answer is being written…')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+})
+
+test('a question whose answer failed in the background says so', async () => {
+  mockApi({
+    'GET /v1/branches/b1': () => json({ branch, messages: [message('m1', 'user', 'Why pods?')] }),
+    'GET /v1/branches/b1/messages/latest': () => json(message('m2', 'assistant', '', 'failed')),
+  })
+  renderBranch()
+  expect(await screen.findByText('The answer failed.')).toBeInTheDocument()
+})
+
+test('an answered question shows no leftover status', async () => {
+  mockApi({
+    'GET /v1/branches/b1': () => json({ branch, messages: [message('m1', 'user', 'Why pods?'), message('m2', 'assistant', 'Pods group containers.')] }),
+    'GET /v1/branches/b1/messages/latest': () => json(message('m2', 'assistant', 'Pods group containers.')),
+  })
+  renderBranch()
+  expect(await screen.findByText('Pods group containers.')).toBeInTheDocument()
+  expect(screen.queryByText('Stopped; this answer was not saved.')).toBeNull()
+  expect(screen.queryByText('The answer failed.')).toBeNull()
+})
+
+test('an answer committed between the two first requests still appears', async () => {
+  // The branch was read just before the commit, the latest answer just after: no poll will run.
+  const question = message('m1', 'user', 'Why pods?')
+  const answer = message('m2', 'assistant', 'Pods group containers.')
+  let reads = 0
+  mockApi({
+    'GET /v1/branches/b1': () => json({ branch, messages: reads++ === 0 ? [question] : [question, answer] }),
+    'GET /v1/branches/b1/messages/latest': () => json(answer),
+  })
+  renderBranch()
+  expect(await screen.findByText('Pods group containers.')).toBeInTheDocument()
+  expect(reads).toBe(2)
 })

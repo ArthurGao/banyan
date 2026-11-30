@@ -5,13 +5,16 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."
-pnpm build >/dev/null
+# Its own build directory: `dist` may be what a running `banyan serve` is serving, and replacing its
+# hashed chunks breaks every page open on it.
+pnpm exec tsc -b
+pnpm exec vite build --outDir e2e/dist --emptyOutDir >/dev/null
 
 cd ../backend
 export BANYAN_FAKES=1
 export BANYAN_DB_SCHEMA=banyan_e2e
 export BANYAN_API_TOKEN=e2e-token-not-a-secret-0123
-export BANYAN_FRONTEND_DIST="$here/../dist"
+export BANYAN_FRONTEND_DIST="$here/dist"
 export BANYAN_FAKE_DELAY_S=0.01
 uv run python - <<'PY'
 import asyncio

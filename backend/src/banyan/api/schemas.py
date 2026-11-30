@@ -87,6 +87,10 @@ class TopicDetail(BaseModel):
     latest_run_id: uuid.UUID | None = Field(
         default=None, description="The topic's most recent generation run, finished or not"
     )
+    branches: list["BranchOut"] = Field(
+        default_factory=list,
+        description="The question branches under the topic's nodes, oldest first",
+    )
 
 
 class ConfirmOutline(BaseModel):

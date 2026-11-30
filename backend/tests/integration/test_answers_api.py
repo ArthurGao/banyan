@@ -3,8 +3,9 @@ the answer, its usage and its jobs together; failures and aborts enqueue nothing
 
 import asyncio
 import contextlib
+import dataclasses
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,19 +15,23 @@ import pytest
 from banyan.ids import uuid7
 from banyan.llm import CallContext, Role, UsageCollector, UsageRecord
 from banyan.llm.fakes import FakeLLM
+from banyan.main import create_app
 from banyan.models import Job, JobKind, Message, MessageRole, MessageStatus, UsageLog
 from banyan.pipeline import record
 from banyan.services import answers
 from banyan.steward import FakeSteward
 from banyan.worker.sweep import sweep_stale_streams
 from tests.conftest import (
+    API_TOKEN,
     NOT_FRESH,
     Sessions,
+    app_client,
     create_branch,
     create_node,
     create_topic,
     facade_refusal,
     rows,
+    settings_for,
     sse_events,
 )
 
@@ -185,36 +190,196 @@ def runtime_for(db: Sessions) -> RuntimeFor:
     def build(fake: FakeLLM) -> answers.Runtime:
         return answers.Runtime(
             llm=fake.client(), steward=FakeSteward(), sessions=db, user_id="owner",
-            history_budget=2000,
+            history_budget=2000, running=answers.RunningAnswers(),
         )  # fmt: skip
 
     return build
 
 
-async def test_a_client_leaving_mid_answer_aborts_it_with_usage_and_no_jobs(
-    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor
-) -> None:
-    node = await _node(api)
-    fake = FakeLLM({Role.JUDGE_FRESHNESS: [NOT_FRESH], Role.NODE_EXPLAIN: ["x" * 400]},
-                   delay_s=0.02)  # fmt: skip
-    rt = runtime_for(fake)
+SLOW = {Role.JUDGE_FRESHNESS: [NOT_FRESH], Role.NODE_EXPLAIN: ["x" * 400]}
+
+
+def _running(rt: answers.Runtime) -> answers.RunningAnswers:
+    assert rt.running is not None
+    return rt.running
+
+
+async def _leave_mid_answer(rt: answers.Runtime, node_id: str) -> uuid.UUID:
+    """Starts an explanation and goes away at its first token, as a client that disconnects does
+    (the SSE response closes the stream). Returns the placeholder's id."""
     async with rt.sessions() as s:
-        inp = await answers.start_explain(s, uuid.UUID(node["id"]))
+        inp = await answers.start_explain(s, uuid.UUID(node_id))
     stream = answers.stream_answer(inp, rt)
     async for event in stream:
         if type(event).__name__ == "TokenEvent":
             break
-    await stream.aclose()  # what the SSE response does when the client disconnects
+    await stream.aclose()
+    return inp.message_id
 
+
+async def _ended(db: Sessions, message_id: uuid.UUID) -> Message:
+    async def poll() -> Message:
+        while True:
+            async with db() as s:
+                message = await s.get(Message, message_id)
+            assert message is not None
+            if message.status != MessageStatus.STREAMING:
+                return message
+            await asyncio.sleep(0.02)
+
+    return await asyncio.wait_for(poll(), timeout=10)
+
+
+async def test_a_client_leaving_mid_answer_lets_it_finish_and_commit(
+    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor
+) -> None:
+    """Owner decision 2026-12-01 (design §9): leaving the page is not a stop."""
+    node = await _node(api)
+    rt = runtime_for(FakeLLM(SLOW, delay_s=0.02))
+    message_id = await _leave_mid_answer(rt, node["id"])
+    async with db() as s:
+        placeholder = await s.get(Message, message_id)
+    assert placeholder is not None and placeholder.status == MessageStatus.STREAMING
+
+    message = await _ended(db, message_id)
+    assert (message.status, message.content_md) == (MessageStatus.DONE, "x" * 400)
     saved = await _db(db)
-    (message,) = saved["messages"]
-    assert message.status == MessageStatus.ABORTED
+    assert [(u.role, u.ok, u.error_kind) for u in saved["usage"]] == [
+        ("judge.freshness", True, None), ("node.explain", True, None),
+    ]  # fmt: skip
+    assert len(saved["jobs"]) == 2
+    latest = (await api.get(f"/v1/branches/{message.branch_id}/messages/latest")).json()
+    assert latest["status"] == "done"
+
+
+async def test_a_client_gone_before_the_first_event_still_gets_its_answer(
+    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor
+) -> None:
+    """The placeholder is committed before the stream opens: a stream nobody ever reads must not
+    leave it `streaming` with nothing writing it."""
+    node = await _node(api)
+    rt = runtime_for(FakeLLM(SLOW, delay_s=0.01))
+    async with rt.sessions() as s:
+        inp = await answers.start_explain(s, uuid.UUID(node["id"]))
+    stream = answers.stream_answer(inp, rt)
+    await stream.aclose()  # closed without one event read
+    message = await _ended(db, inp.message_id)
+    assert (message.status, message.content_md) == (MessageStatus.DONE, "x" * 400)
+
+
+async def test_a_job_whose_stream_is_closed_is_still_cancelled(
+    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor
+) -> None:
+    node = await _node(api)
+    rt = dataclasses.replace(runtime_for(FakeLLM(SLOW, delay_s=0.02)), running=None)
+    message_id = await _leave_mid_answer(rt, node["id"])
+    async with db() as s:
+        message = await s.get(Message, message_id)
+    assert message is not None and message.status == MessageStatus.ABORTED
+
+
+async def test_stopping_while_watching_ends_the_stream_without_done(
+    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor
+) -> None:
+    node = await _node(api)
+    rt = runtime_for(FakeLLM(SLOW, delay_s=0.02))
+    async with rt.sessions() as s:
+        inp = await answers.start_explain(s, uuid.UUID(node["id"]))
+    seen: list[str] = []
+    stopped = False
+    async for event in answers.stream_answer(inp, rt):
+        seen.append(type(event).__name__)
+        if seen[-1] == "TokenEvent" and not stopped:
+            stopped = True
+            assert await _running(rt).stop(inp.message_id) is True
+    assert "TokenEvent" in seen and "DoneEvent" not in seen
+    saved = await _db(db)
+    assert [m.status for m in saved["messages"]] == [MessageStatus.ABORTED]
     assert [(u.role, u.ok, u.error_kind) for u in saved["usage"]] == [
         ("judge.freshness", True, None), ("node.explain", False, "aborted"),
     ]  # fmt: skip
     assert saved["jobs"] == []
-    latest = (await api.get(f"/v1/branches/{message.branch_id}/messages/latest")).json()
-    assert latest["status"] == "aborted"
+    assert await _running(rt).stop(inp.message_id) is False  # nothing left to stop
+
+
+async def test_stopping_while_a_failure_is_being_recorded_does_not_leave_it_streaming(
+    api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """Like the commit point: once an outcome is being written, a stop lets it finish. Cancelled
+    halfway, the placeholder would stay `streaming` until the sweeper."""
+    node = await _node(api)
+    rt = runtime_for(
+        FakeLLM({Role.JUDGE_FRESHNESS: [NOT_FRESH], Role.NODE_EXPLAIN: [ConnectionError("down")]})
+    )
+    recording = asyncio.Event()
+    real_ended = record.ended
+
+    async def slow_ended(*args: Any) -> None:
+        recording.set()
+        await asyncio.sleep(0.2)
+        await real_ended(*args)
+
+    monkeypatch.setattr(record, "ended", slow_ended)
+    async with rt.sessions() as s:
+        inp = await answers.start_explain(s, uuid.UUID(node["id"]))
+    stream = answers.stream_answer(inp, rt)
+    await asyncio.wait_for(recording.wait(), timeout=5)
+    assert await _running(rt).stop(inp.message_id) is True
+    await stream.aclose()
+
+    saved = await _db(db)
+    assert [m.status for m in saved["messages"]] == [MessageStatus.FAILED]
+    assert [(u.role, u.ok, u.error_kind) for u in saved["usage"]] == [
+        ("judge.freshness", True, None), ("node.explain", False, "provider"),
+    ]  # fmt: skip
+
+
+@contextlib.asynccontextmanager
+async def _slow_app(url: str) -> AsyncIterator[tuple[httpx.AsyncClient, answers.Runtime]]:
+    """The app with a slow model, and a Runtime as its requests get it (same running answers)."""
+    app = create_app(
+        settings_for(url), steward=FakeSteward(), llm=FakeLLM(SLOW, delay_s=0.02).client()
+    )
+    async with app_client(app, token=API_TOKEN) as client:
+        state = app.state
+        yield (
+            client,
+            answers.Runtime.from_settings(
+                state.llm, state.steward, state.sessions, state.settings, running=state.running
+            ),
+        )
+
+
+async def test_the_stop_route_aborts_an_answer_nobody_is_watching(
+    migrated_url: str, db: Sessions
+) -> None:
+    async with _slow_app(migrated_url) as (client, rt):
+        node = await _node(client)
+        message_id = await _leave_mid_answer(rt, node["id"])
+
+        assert (await client.post(f"/v1/messages/{message_id}/stop")).status_code == 204
+        saved = await _db(db)
+        assert [m.status for m in saved["messages"]] == [MessageStatus.ABORTED]
+        assert [(u.role, u.ok, u.error_kind) for u in saved["usage"]] == [
+            ("judge.freshness", True, None), ("node.explain", False, "aborted"),
+        ]  # fmt: skip
+        assert saved["jobs"] == []
+        # Stopping what already ended changes nothing; an unknown answer is a 404.
+        assert (await client.post(f"/v1/messages/{message_id}/stop")).status_code == 204
+        assert [m.status for m in (await _db(db))["messages"]] == [MessageStatus.ABORTED]
+        assert (await client.post(f"/v1/messages/{uuid.uuid4()}/stop")).status_code == 404
+
+
+async def test_shutting_down_aborts_the_answers_still_running(
+    migrated_url: str, db: Sessions
+) -> None:
+    async with _slow_app(migrated_url) as (client, rt):
+        node = await _node(client)
+        message_id = await _leave_mid_answer(rt, node["id"])
+    async with db() as s:
+        message = await s.get(Message, message_id)
+    assert message is not None and message.status == MessageStatus.ABORTED
 
 
 async def test_leaving_after_the_commit_point_keeps_the_answer(
@@ -236,12 +401,12 @@ async def test_leaving_after_the_commit_point_keeps_the_answer(
     assert len(saved["usage"]) == 2 and len(saved["jobs"]) == 2
 
 
-async def test_leaving_while_the_answer_is_being_committed_keeps_it(
+async def test_stopping_while_the_answer_is_being_committed_keeps_it(
     api: httpx.AsyncClient, db: Sessions, runtime_for: RuntimeFor,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    """The commit point (design §9): once the commit has started, a disconnect lets it finish and
-    the answer is not marked aborted or its usage written twice."""
+    """The commit point (design §9): once the commit has started, a stop lets it finish and the
+    answer is not marked aborted or its usage written twice."""
     node = await _node(api)
     rt = runtime_for(FakeLLM({Role.JUDGE_FRESHNESS: [NOT_FRESH], Role.NODE_EXPLAIN: [EXPLANATION]}))
     committing = asyncio.Event()
@@ -263,9 +428,8 @@ async def test_leaving_while_the_answer_is_being_committed_keeps_it(
 
     consumer = asyncio.create_task(consume())
     await asyncio.wait_for(committing.wait(), timeout=5)
-    consumer.cancel()  # the client goes away mid-commit
-    with contextlib.suppress(asyncio.CancelledError):
-        await consumer
+    assert await _running(rt).stop(inp.message_id) is True  # the learner stops mid-commit
+    await asyncio.wait_for(consumer, timeout=5)
 
     saved = await _db(db)
     assert [m.status for m in saved["messages"]] == [MessageStatus.DONE]

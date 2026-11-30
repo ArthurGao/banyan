@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from banyan.errors import NotFound
 from banyan.ids import uuid7
@@ -31,6 +32,19 @@ async def get_branch(s: AsyncSession, branch_id: uuid.UUID) -> Branch:
 async def node_branches(s: AsyncSession, node_id: uuid.UUID) -> list[Branch]:
     rows = await s.scalars(
         select(Branch).where(Branch.node_id == node_id).order_by(Branch.created_at)
+    )
+    return list(rows)
+
+
+async def topic_branches(s: AsyncSession, topic_id: uuid.UUID) -> list[Branch]:
+    """The question branches under the topic's nodes, oldest first (the outline pane, design
+    §11.2); a node's `main` branch is its explanation, not a branch to list."""
+    rows = await s.scalars(
+        select(Branch)
+        .join(Node, Node.id == Branch.node_id)
+        .where(Node.topic_id == topic_id, Branch.kind == BranchKind.QUESTION)
+        .options(defer(Branch.summary_md))  # can be long; a listing does not show it
+        .order_by(Branch.created_at, Branch.id)
     )
     return list(rows)
 

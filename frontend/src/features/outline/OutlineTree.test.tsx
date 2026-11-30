@@ -21,6 +21,35 @@ test('numbers the tree and moves focus with the arrow keys', async () => {
   expect(links[0]).toHaveFocus()
 })
 
+const branchOf = (id: string, nodeId: string, title: string, closed = false) => ({
+  id, node_id: nodeId, title, kind: 'question' as const, created_at: '2026-11-01T00:00:00Z', closed_at: closed ? '2026-11-02T00:00:00Z' : null,
+})
+const BRANCHES = [branchOf('b1', 'n2', 'Why a virtual IP?'), branchOf('b2', 'n1', 'What is a sidecar?'), branchOf('b3', 'n2', 'Headless?', true)]
+
+test('each node lists its branches under it, in the order asked, and the open one is the current page', async () => {
+  renderWithApp(<OutlineTree topicId="t1" nodes={NODES} branches={BRANCHES} activeNodeId="n2" activeBranchId="b3" />)
+  const links = screen.getAllByRole('link')
+  expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+    ['1PodsNot started', '/topics/t1/nodes/n1'],
+    ['What is a sidecar?', '/topics/t1/nodes/n1/branches/b2'],
+    ['2ServicesNot started', '/topics/t1/nodes/n2'],
+    ['Why a virtual IP?', '/topics/t1/nodes/n2/branches/b1'],
+    ['Headless?Closed', '/topics/t1/nodes/n2/branches/b3'],
+    ['2.1ClusterIPNot started', '/topics/t1/nodes/n3'],
+  ])
+  expect(screen.getAllByRole('treeitem').filter((i) => i.getAttribute('aria-current') === 'page').map((i) => i.querySelector('a')?.textContent)).toEqual(['Headless?Closed'])
+  // The arrow keys walk branches too, in reading order.
+  links[0]!.focus()
+  await userEvent.keyboard('{ArrowDown}')
+  expect(links[1]).toHaveFocus()
+})
+
+test('the outline being edited does not list branches', () => {
+  renderWithApp(<OutlineTree topicId="t1" nodes={NODES} branches={BRANCHES} editable />)
+  expect(screen.queryByText('Why a virtual IP?')).toBeNull()
+  expect(screen.getAllByRole('link')).toHaveLength(3)
+})
+
 test('a failed background explanation offers a retry', async () => {
   const onRetry = vi.fn()
   renderWithApp(<OutlineTree topicId="t1" nodes={NODES} explanation={{ n2: 'failed', n1: 'generating' }} onRetry={onRetry} />)

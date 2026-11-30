@@ -15,7 +15,7 @@ import { keys, useTopic } from '@/lib/queries'
 
 export function TopicLayout() {
   const { t } = useTranslation()
-  const { topicId = '', nodeId } = useParams()
+  const { topicId = '', nodeId, branchId } = useParams()
   const location = useLocation()
   const queryClient = useQueryClient()
   const topic = useTopic(topicId)
@@ -56,6 +56,8 @@ export function TopicLayout() {
           topicId={topicId}
           nodes={detail.nodes}
           activeNodeId={nodeId}
+          branches={detail.branches}
+          activeBranchId={branchId}
           explanation={explanation}
           onRetry={
             runId

@@ -95,6 +95,32 @@ test('topic → outline → explanation → branch → feedback → export', asy
   await page.screenshot({ path: `test-results/export-${info.project.name}.png`, fullPage: true })
 })
 
+test('an answer goes on while the learner is elsewhere, and its branch is in the outline', async ({ page }, info) => {
+  await createTopic(page, `Leaving mid-answer (${info.project.name})`)
+  await confirm(page, /Outline only/)
+  await page.getByRole('link', { name: /^1 Part 1/ }).first().click()
+  const nodeUrl = page.url()
+  await page.getByRole('textbox', { name: 'Ask here' }).fill('How is a ClusterIP assigned?')
+  await page.getByRole('button', { name: 'Ask here' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  const branchUrl = page.url()
+
+  // Away as soon as the answer has started, back later: it was not stopped (design §9).
+  await expect(page.locator('article[data-streaming]')).toBeVisible()
+  await page.goto(nodeUrl)
+  await page.goto(branchUrl)
+  await expect(page.locator('article[data-message]').last().getByRole('button', { name: 'Wrong' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Stopped; this answer was not saved.')).toHaveCount(0)
+
+  // Three panes show the outline beside the page: the branch is listed under its node.
+  if (info.project.name === 'tablet-landscape') {
+    const branch = page.getByRole('tree').getByRole('link', { name: 'How is a ClusterIP assigned?' })
+    await expect(branch).toHaveAttribute('href', new URL(branchUrl).pathname)
+    await page.screenshot({ path: `test-results/outline-branch-${info.project.name}.png`, fullPage: true })
+  }
+  await noHorizontalScroll(page)
+})
+
 test('generate all with progress, then quick ask into a new node', async ({ page }, info) => {
   const topicUrl = await createTopic(page, `Generate all (${info.project.name})`)
   await confirm(page, /Generate all/)

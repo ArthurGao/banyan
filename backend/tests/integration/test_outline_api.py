@@ -4,8 +4,10 @@ import uuid
 
 import httpx
 
+from banyan.llm import Role
+from banyan.llm.fakes import FakeLLM
 from banyan.models import Branch, BranchKind, Job, JobKind, Message, MessageRole, MessageStatus
-from tests.conftest import Sessions, create_node, create_topic, rows
+from tests.conftest import NOT_FRESH, Sessions, create_branch, create_node, create_topic, rows
 
 
 async def _outline(api: httpx.AsyncClient, topic_id: str) -> list[tuple[str | None, int, int, str]]:
@@ -172,3 +174,34 @@ async def test_the_explain_mode_can_change_after_confirming(api: httpx.AsyncClie
     assert changed.status_code == 200, changed.text
     assert changed.json()["explain_mode"] == "manual"
     assert (await api.get(f"/v1/topics/{topic['id']}")).json()["topic"]["explain_mode"] == "manual"
+
+
+async def test_a_topic_lists_the_question_branches_of_its_nodes(
+    api: httpx.AsyncClient, fake_llm: FakeLLM
+) -> None:
+    """For the outline pane (design §11.2): each node's branches in the order they were asked;
+    the explanation's own `main` branch and other topics' branches are not among them."""
+    fake_llm.script(Role.JUDGE_FRESHNESS, NOT_FRESH)
+    fake_llm.script(Role.NODE_EXPLAIN, "Explained.")
+    topic = await create_topic(api)
+    pods = await create_node(api, topic["id"], "Pods")
+    services = await create_node(api, topic["id"], "Services")
+    await api.post(f"/v1/nodes/{pods['id']}/explain")  # makes the node's main branch
+    first = await create_branch(api, services["id"], "Why a virtual IP?")
+    second = await create_branch(api, pods["id"], "What is a sidecar?")
+    third = await create_branch(api, services["id"], "Headless?")
+    await api.patch(f"/v1/branches/{third}", json={"closed": True})
+    other = await create_topic(api)
+    elsewhere = await create_node(api, other["id"], "Elsewhere")
+    await create_branch(api, elsewhere["id"], "Not this topic")
+
+    branches = (await api.get(f"/v1/topics/{topic['id']}")).json()["branches"]
+    assert [(b["id"], b["node_id"], b["title"], b["kind"]) for b in branches] == [
+        (first, services["id"], "Why a virtual IP?", "question"),
+        (second, pods["id"], "What is a sidecar?", "question"),
+        (third, services["id"], "Headless?", "question"),
+    ]
+    assert [b["closed_at"] is not None for b in branches] == [False, False, True]
+    assert (await api.get(f"/v1/topics/{other['id']}")).json()["branches"][0]["title"] == (
+        "Not this topic"
+    )

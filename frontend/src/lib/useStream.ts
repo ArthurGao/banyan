@@ -1,7 +1,9 @@
-// One SSE stream at a time per component: progressive state from the events, `stop()` aborts the
-// request (the server then marks the answer `aborted`, design §9), unmount aborts too.
+// One SSE stream at a time per component: progressive state from the events. `stop()` tells the
+// server to stop the answer (it becomes `aborted`) and lets go of the request; unmount only lets go:
+// the answer is finished and saved on the server and the page shows it on return (design §9).
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { initialStream, reduceStream, type StreamEvent, type StreamState } from '@/api/sse'
+import { api } from '@/api/endpoints'
+import { answerOf, initialStream, reduceStream, type StreamEvent, type StreamState } from '@/api/sse'
 import i18n from '@/i18n'
 import { isStatus, toastError } from '@/lib/errors'
 
@@ -26,8 +28,12 @@ export function useStream() {
   const [state, dispatch] = useReducer(reduce, initialStream)
   const controller = useRef<AbortController | null>(null)
 
-  // Leaving the page aborts the stream. StrictMode's simulated unmount remounts synchronously, so
-  // the abort waits a microtask and is skipped when the component is back.
+  // The answer being streamed, once its first event named it: what `stop()` stops. A ref beside
+  // `state.messageId`, because a stop can come before the render that would show it.
+  const messageId = useRef<string | null>(null)
+
+  // Leaving the page lets go of the request. StrictMode's simulated unmount remounts synchronously,
+  // so the abort waits a microtask and is skipped when the component is back.
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -44,10 +50,12 @@ export function useStream() {
     controller.current?.abort()
     const ctrl = new AbortController()
     controller.current = ctrl
+    messageId.current = null
     dispatch({ type: 'start' })
     let last: StreamEvent['event'] | null = null
     const onEvent = (e: StreamEvent) => {
       last = e.event
+      messageId.current = answerOf(e) ?? messageId.current
       dispatch({ type: 'event', e })
     }
     try {
@@ -70,7 +78,12 @@ export function useStream() {
     return 'lost'
   }, [])
 
-  const stop = useCallback(() => controller.current?.abort(), [])
+  const stop = useCallback(() => {
+    if (!controller.current) return
+    // Not an answer (the outline), or stopped before its first event: letting go is all there is.
+    if (messageId.current) void api.stopMessage(messageId.current).catch(toastError)
+    controller.current.abort()
+  }, [])
 
   return { state, start, stop }
 }

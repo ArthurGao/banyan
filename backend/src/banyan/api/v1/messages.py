@@ -1,8 +1,8 @@
-"""Feedback on an answer, and re-answering (design §6.3)."""
+"""Feedback on an answer, re-answering (design §6.3), and stopping one (design §9)."""
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 from sse_starlette import EventSourceResponse
 
 from banyan.api import sse
@@ -39,3 +39,10 @@ async def give_feedback(
     # start_reanswer commits the verdict with the new answer's placeholder, or raises.
     inp = await answers.start_reanswer(s, message_id, rt)
     return sse.stream(answers.stream_answer(inp, rt))
+
+
+@router.post("/messages/{message_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
+async def stop_answer(message_id: uuid.UUID, s: Session, rt: AnswerRuntime) -> None:
+    """Stops an answer that is being written: nothing of it is kept. Leaving the page does not
+    stop it. An answer that already ended is left as it is."""
+    await answers.stop(s, message_id, rt)

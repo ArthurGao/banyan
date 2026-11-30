@@ -52,7 +52,9 @@ export function useNode(id: string, topicId: string, streaming: boolean) {
 export const useNotes = (id: string) => useQuery({ queryKey: keys.notes(id), queryFn: () => api.notes(id) })
 export const useBranch = (id: string) => useQuery({ queryKey: keys.branch(id), queryFn: () => api.branch(id) })
 /** The branch's newest answer in any state. While it is `streaming` and this page is not the one
- * streaming it (a dropped stream, another tab), poll; once it settles, the branch shows it. */
+ * streaming it (the learner left and came back, another tab), poll; once it settles, the branch
+ * shows it. Also when the branch was read just before the answer was committed and this just
+ * after: nothing would poll then, so the branch is read again. */
 export function useLatestAnswer(branchId: string, streaming: boolean) {
   const queryClient = useQueryClient()
   return useQuery({
@@ -60,7 +62,11 @@ export function useLatestAnswer(branchId: string, streaming: boolean) {
     queryFn: async () => {
       const before = queryClient.getQueryData<MessageOut | null>(keys.latest(branchId))
       const latest = await api.latest(branchId)
-      if (before?.status === 'streaming' && latest?.status !== 'streaming') void queryClient.invalidateQueries({ queryKey: keys.branch(branchId) })
+      const settled = before?.status === 'streaming' && latest?.status !== 'streaming'
+      // The branch as it was read (waiting for a read still under way), not a new request.
+      const shown = await queryClient.query({ queryKey: keys.branch(branchId), queryFn: () => api.branch(branchId), staleTime: 'static' })
+      const missing = latest?.status === 'done' && !shown.messages.some((m) => m.id === latest.id)
+      if (settled || missing) void queryClient.invalidateQueries({ queryKey: keys.branch(branchId) })
       return latest
     },
     enabled: !streaming,
