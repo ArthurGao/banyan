@@ -164,6 +164,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jinja2" },
+    { name = "lite-aicli", extra = ["hub"] },
     { name = "llm-steward-client" },
     { name = "markdown-it-py" },
     { name = "mdit-py-plugins" },
@@ -203,6 +204,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "lite-aicli", extras = ["hub"], url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl" },
     { name = "llm-steward-client", git = "https://github.com/ArthurGao/llm-steward?subdirectory=sdk%2Fpython&rev=52a8d07ba216c1dde575d90c52795104032a3ba4" },
     { name = "markdown-it-py", specifier = "==4.2.0" },
     { name = "mdit-py-plugins", specifier = "==0.6.1" },
@@ -855,6 +857,39 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/f0/2c/5193dc81127cd5ddfad031391b046bf32dda219b38463ab872407ca30646/librt-0.16.0-cp312-cp312-win_amd64.whl", hash = "sha256:25a58a19ea8d83b68209f04912df765e9260635ef77646542ed4b4abe6bc7940", size = 126176, upload-time = "2026-09-29T00:53:03.445Z" },
     { url = "https://files.pythonhosted.org/packages/ff/3d/9668a400c8dd81d162eba38b33fa49fa6205f1a64493570a13fbb815c3ee/librt-0.16.0-cp312-cp312-win_arm64.whl", hash = "sha256:f7be7cf555bc30ec12622e9447299cc4a9b8ff307548b634794353db0c2065dc", size = 116572, upload-time = "2026-09-29T00:53:04.815Z" },
 ]
+
+[[package]]
+name = "lite-aicli"
+version = "0.2.0"
+source = { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl" }
+dependencies = [
+    { name = "httpx" },
+    { name = "typer" },
+]
+wheels = [
+    { url = "https://github.com/ArthurGao/lite-aicli/releases/download/v0.2.0/lite_aicli-0.2.0-py3-none-any.whl", hash = "sha256:0d3d5ece364d623bffcf9ace458ef8cfc89a453f06632e875bd942fe4aea55ff" },
+]
+
+[package.optional-dependencies]
+hub = [
+    { name = "starlette" },
+    { name = "uvicorn" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "claude-agent-sdk", marker = "extra == 'claude'", specifier = "==0.2.174" },
+    { name = "httpx", specifier = "==0.28.1" },
+    { name = "starlette", marker = "extra == 'hub'", specifier = "==1.10.0" },
+    { name = "starlette", marker = "extra == 'serve'", specifier = "==1.10.0" },
+    { name = "typer", specifier = "==0.29.3" },
+    { name = "uvicorn", marker = "extra == 'hub'", specifier = "==0.55.0" },
+    { name = "uvicorn", marker = "extra == 'serve'", specifier = "==0.55.0" },
+    { name = "websockets", marker = "extra == 'connect'", specifier = "==17.4" },
+    { name = "websockets", marker = "extra == 'hub'", specifier = "==17.4" },
+]
+provides-extras = ["claude", "connect", "hub", "serve"]
 
 [[package]]
 name = "llm-steward"
@@ -1881,7 +1916,7 @@ wheels = [
 
 [[package]]
 name = "typer"
-version = "0.29.1"
+version = "0.29.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -1890,9 +1925,9 @@ dependencies = [
     { name = "rich" },
     { name = "shellingham" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/aa/0de7986aa1fa856adb961c67345189b97d13f6e250b34ba68884df865f07/typer-0.29.1.tar.gz", hash = "sha256:ab6eb3880bf67ce96147734717f9ec333c06f66e361f3ea947d0be43da39f242", size = 205843, upload-time = "2026-11-11T09:18:39.782Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/8f/4583099c74623e04610d9df01ff58a9217935e88fdbd4b14167ebe99c134/typer-0.29.3.tar.gz", hash = "sha256:8189a53bb9684dc551e0b61e71904b323214884f2eb14bfe71aa859ae980d10a", size = 205982, upload-time = "2026-11-26T08:20:50.693Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/05/ff/51969745f31cea6bcd12151e668febcf979656316e67a7755942267c1273/typer-0.29.1-py3-none-any.whl", hash = "sha256:00dbc549c13428bec1be55fe1f4d0fb8c6637a310e4f178ef14abe9534ee7b58", size = 121064, upload-time = "2026-11-11T09:18:38.671Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/43/a3e7ce867dc4fa852f4223ada99d29bc9ba5faf32496b63ec587cd10a0d7/typer-0.29.3-py3-none-any.whl", hash = "sha256:1fd37275046faecc86caa2e0e313978c10db71533fc0fe1a48f4e03a60efc23c", size = 121082, upload-time = "2026-11-26T08:20:49.527Z" },
 ]
 
 [[package]]
@@ -1966,15 +2001,15 @@ wheels = [
 
 [[package]]
 name = "uvicorn"
-version = "0.54.0"
+version = "0.55.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "h11" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/da/34/30e9280707135d2cfc589dfff3cb796bd07a3aeb1a3e415ba09dd89d7bb4/uvicorn-0.54.0.tar.gz", hash = "sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620", size = 112283, upload-time = "2026-09-25T06:52:37.601Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/32/ed1b49f4eca183639f1048bc48494c8e24386c865dce1357cd108d5871ea/uvicorn-0.55.0.tar.gz", hash = "sha256:b65ae5f0f30cdcbc26a104b93d7d19723aa5f46fec3915a6c247d5795449331c", size = 114540, upload-time = "2026-11-28T13:03:51.048Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/0c/b54a4fdd7f90a3af8b02ebc9ce6712c2c208b7926a2f7bad95c33ebbe943/uvicorn-0.54.0-py3-none-any.whl", hash = "sha256:505bdb0f318731d45f1f712071fc781a8981f6847a31c902c9f5e652d4f67faf", size = 87427, upload-time = "2026-09-25T06:52:35.829Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/05/3f8e143f2180eb21ed5e28b3c319143960c797c68852744c4d9116480928/uvicorn-0.55.0-py3-none-any.whl", hash = "sha256:bee604c5af6e15fb0584913c632b222c09db1048c26fc05053203207c4b9e37d", size = 87457, upload-time = "2026-11-28T13:03:49.635Z" },
 ]
 
 [package.optional-dependencies]
