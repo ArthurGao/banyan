@@ -952,9 +952,18 @@ VM 上只有 `notes.update` 与 `node.explain` 改走 connector。
 - [x] SSE / problem code `connector_offline`、`aicli_over_limit`；前端中英文提示，保留"重试"
 - [x] `/health` 的 `aicli`（不参与总状态）
 - [x] 部署：Caddy 对 `/aicli/a/*` 回 404；env 与 roles 模板；配对与离线说明（`deploy/oracle/README.md`）
-- 验收：Banyan 全部检查通过；本机端到端（真 uvicorn 挂 hub ← 真 connector（`run_connector`）→ loopback 上的假 OpenAI 上游，
-  `tests/integration/test_aicli_e2e.py`）；owner 机器上一个 role 经 connector 真实服务、离线暂停的任务在 connector 回来后继续（待 owner 同意后部署验收）
-- **收尾记录**：待 /simplify 与 Codex review。
+- [x] 验收：Banyan 全部检查通过（后端 456、前端 106）；本机端到端（真 uvicorn 挂 hub ← 真 connector（`run_connector`）→ loopback 上的假
+  OpenAI 上游，`tests/integration/test_aicli_e2e.py`）；**owner 机器上真实验收（2026-11-30）**：Banyan、steward、connector 全在本机，
+  所有 role 经 facade 走 owner 的订阅（`claude-haiku-5-5`）。connector 关着时对两个节点"全部生成"：两个 `node_explain` 任务 `pending`、
+  attempts 0、该主题 0 条消息、下次重试约 6 小时后；`liteaicli connect` 连上后两个任务立即恢复并完成（`node.explain`，随后后台的
+  `notes.update`、`kb.draft_entry`、`judge.freshness`），lite-aicli 日志 7 次调用全部 200，用量为实报。带 `X-Forwarded-For` 的 facade 请求 403。
+  VM 部署未做（owner 2026-11-30 选择先不部署）。
+- **收尾记录**：/simplify（四个角度）改了：unavailable 的四张平行表合成一张、暂停包装统一套在所有任务上（节点讲解不再靠 SSE code 反查）、
+  后台讲解离线时先检查不建占位消息、调用失败时删掉占位（不留 FAILED 行）、离线兜底重试 30 分钟 → 6 小时、暂停回队不唤醒 worker、
+  connector 重连只在确有暂停任务时才查库并唤醒、watcher 出错退避且只记一行、每 5 秒检查一次、前端错误文案统一走 i18n（新建主题、导出也用上）。
+  Codex review：一项（hub 与 worker 分开跑时重连不恢复），已修（见上）。未改：OpenAI SDK 默认对 503/429 重试两次，离线提示晚 1–3 秒；
+  按服务器时区的午夜解除每日上限暂停；`last_error` 里的暂停原因是标签，不要改写。验收中发现既有问题（非 A4）：删除一个有用量记录
+  指向其消息的主题时 `usage_log_message_id_fkey` 外键报错（500），测试主题因此留在本地库中。
 
 ### 之后（v2 候选）
 

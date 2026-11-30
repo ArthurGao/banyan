@@ -45,6 +45,11 @@ and serves. Open: the phone browser through Tailscale. Track the checklist in de
 items are done and verified. Open questions are in design §13 — do not decide them silently; ask, or
 implement the conservative option behind config.
 
+**A4 done 2026-11-30** (design §12 A4): the lite-aicli hub is mounted at `/aicli` (with the worker in the same
+process); roles can run on the owner's subscription through `liteaicli connect`; a job paused while the
+connector is offline spends no attempt and resumes when it reconnects. Accepted on the owner's machine; the VM
+deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
+
 ## Non-negotiable rules
 
 1. **Knowledge and memory go through steward only.** Banyan never imports `lite_rag`, `lite_mem` or `mem0`,
