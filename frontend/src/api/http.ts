@@ -38,6 +38,11 @@ export class ApiError extends Error {
     super(detail ?? title)
     this.name = 'ApiError'
   }
+
+  /** The problem's code (design §9): Banyan puts it in `title`. */
+  get code(): string {
+    return this.title
+  }
 }
 
 async function problem(response: Response): Promise<ApiError> {

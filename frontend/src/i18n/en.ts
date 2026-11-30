@@ -20,6 +20,10 @@ export const en: Messages = {
     error: 'Something went wrong: {{message}}',
     notFound: 'This page does not exist.',
   },
+  failure: {
+    connector_offline: 'Your computer is offline: start liteaicli connect on it, then retry.',
+    aicli_over_limit: "The subscription's daily limit is reached: try again tomorrow.",
+  },
   token: {
     title: 'Enter the API token',
     body: 'The token stays in this browser on this device. It is set as BANYAN_API_TOKEN in backend/.env.',

@@ -3,7 +3,14 @@ import { toast } from 'sonner'
 import { ApiError } from '@/api/http'
 import i18n from '@/i18n'
 
-export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+/** What to show for a failure the server reported with `code` (an SSE `error`, a problem's code):
+ * the localized advice for the codes the learner can act on (`failure.*`), else the server's text. */
+export function failureText(code: string | null | undefined, message: string): string {
+  return code ? i18n.t(`failure.${code}`, { defaultValue: message }) : message
+}
+
+export const errorMessage = (e: unknown): string =>
+  e instanceof ApiError ? failureText(e.code, e.message) : e instanceof Error ? e.message : String(e)
 
 export function toastError(e: unknown): void {
   toast.error(i18n.t('app.error', { message: errorMessage(e) }))

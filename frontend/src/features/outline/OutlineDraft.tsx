@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { OutlineTree } from '@/features/outline/OutlineTree'
 import { EXPLAIN_MODES } from '@/lib/enums'
+import { failureText } from '@/lib/errors'
 import { refreshTopic } from '@/lib/queries'
 import { runStream, useStream, type StreamRunner } from '@/lib/useStream'
 import { cn } from '@/lib/utils'
@@ -64,7 +65,7 @@ export function OutlineDraft({ detail, onConfirmed }: { detail: TopicDetail; onC
           <StatusLine state={state} />
         </div>
       )}
-      {state.phase === 'error' && state.error && <p role="alert" className="mb-4 text-sm text-destructive">{state.error.message}</p>}
+      {state.phase === 'error' && state.error && <p role="alert" className="mb-4 text-sm text-destructive">{failureText(state.error.code, state.error.message)}</p>}
       {state.done?.warnings.map((w) => (
         <p key={w} className="mb-4 text-sm text-warn">
           {t(`message.warnings.${w}`, { defaultValue: w })}

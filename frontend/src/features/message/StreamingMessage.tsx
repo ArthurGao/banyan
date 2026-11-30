@@ -7,6 +7,7 @@ import { Markdown } from '@/components/Markdown'
 import { StatusLine } from '@/components/StatusLine'
 import { Button } from '@/components/ui/button'
 import { ProvenanceCard, SourceRow } from '@/features/message/AssistantMessage'
+import { failureText } from '@/lib/errors'
 
 export function StreamingMessage({ state, onStop, onRetry }: { state: StreamState; onStop: () => void; onRetry?: (() => void) | undefined }) {
   const { t } = useTranslation()
@@ -31,7 +32,9 @@ export function StreamingMessage({ state, onStop, onRetry }: { state: StreamStat
       {state.phase === 'aborted' && <p className="mt-2 text-sm text-muted-foreground">{t('branch.aborted')}</p>}
       {state.phase === 'error' && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-destructive">
-          <span>{state.error ? `${t('branch.failed')} ${state.error.message}` : t('branch.failed')}</span>
+          <span>
+            {state.error ? `${t('branch.failed')} ${failureText(state.error.code, state.error.message)}` : t('branch.failed')}
+          </span>
           {onRetry && (
             <Button variant="outline" size="sm" onClick={onRetry}>
               {t('app.retry')}

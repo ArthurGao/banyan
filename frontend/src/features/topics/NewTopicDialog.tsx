@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { currentLanguage } from '@/i18n'
 import { LEVELS, TOPIC_LANGUAGES } from '@/lib/enums'
+import { errorMessage } from '@/lib/errors'
 import { keys } from '@/lib/queries'
 
 const STEPS = ['topic', 'goal', 'level', 'language', 'ready'] as const
@@ -121,7 +122,7 @@ export function NewTopicDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               {create.isPending ? t('newTopic.creating') : t('newTopic.create')}
             </Button>
           )}
-          {create.error && <p role="alert" className="text-sm text-destructive">{t('app.error', { message: create.error.message })}</p>}
+          {create.error && <p role="alert" className="text-sm text-destructive">{t('app.error', { message: errorMessage(create.error) })}</p>}
         </div>
       </DialogContent>
     </Dialog>

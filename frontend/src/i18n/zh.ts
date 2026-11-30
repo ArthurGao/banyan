@@ -19,6 +19,11 @@ export const zh = {
     error: '出错了：{{message}}',
     notFound: '找不到这个页面。',
   },
+  // Error codes the server sends (design §9) that the learner can act on; others show the server's text.
+  failure: {
+    connector_offline: '你的电脑离线：在电脑上启动 liteaicli connect 后重试。',
+    aicli_over_limit: '订阅今日额度已用完：明天再试。',
+  },
   token: {
     title: '输入 API token',
     body: 'token 只保存在这台设备的浏览器里。部署时在 backend/.env 的 BANYAN_API_TOKEN 设置。',

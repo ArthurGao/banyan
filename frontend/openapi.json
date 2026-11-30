@@ -533,6 +533,20 @@
       },
       "HealthChecks": {
         "properties": {
+          "aicli": {
+            "default": "not_configured",
+            "enum": [
+              "ok",
+              "degraded",
+              "error",
+              "timeout",
+              "unreachable",
+              "not_configured",
+              "fake"
+            ],
+            "title": "Aicli",
+            "type": "string"
+          },
           "db": {
             "enum": [
               "ok",

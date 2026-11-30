@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { api } from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
+import { errorMessage } from '@/lib/errors'
 
 export function ExportPanel({ topicId, title }: { topicId: string; title: string }) {
   const { t } = useTranslation()
@@ -73,7 +74,7 @@ export function ExportPanel({ topicId, title }: { topicId: string; title: string
       </div>
       {build.error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
-          {build.error.message}
+          {errorMessage(build.error)}
         </p>
       )}
       {doc && (

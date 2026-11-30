@@ -323,6 +323,10 @@ export type HttpValidationError = {
  */
 export type HealthChecks = {
     /**
+     * Aicli
+     */
+    aicli?: 'ok' | 'degraded' | 'error' | 'timeout' | 'unreachable' | 'not_configured' | 'fake';
+    /**
      * Db
      */
     db: 'ok' | 'degraded' | 'error' | 'timeout' | 'unreachable' | 'not_configured' | 'fake';
