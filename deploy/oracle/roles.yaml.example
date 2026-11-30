@@ -1,16 +1,23 @@
-# ~/.config/banyan/roles.yaml on the VM: every role through the VM's llm-gateway (claude-sub).
+# ~/.config/banyan/roles.yaml on the VM: every role through the VM's llm-gateway (claude-sub), except
+# notes.update and node.explain, which run on the owner's laptop through `liteaicli connect` and the
+# lite-aicli hub mounted in Banyan (provider `aicli`, owner decision 2026-11-30). While the laptop is off
+# they fail as `connector_offline`: an explanation the learner asked for says so, a background job pauses.
 providers:
   gateway: {kind: openai_compatible, base_url: "http://127.0.0.1:8787/v1", api_key_env: GATEWAY_KEY}
+  # The hub's facade on loopback: /aicli/a/<BANYAN_AICLI_ACCOUNT>/v1 on Banyan's own port.
+  aicli: {kind: openai_compatible, base_url: "http://127.0.0.1:8800/aicli/a/owner/v1", api_key_env: LITEAICLI_FACADE_KEY}
 models:
   - {provider: gateway, name: claude-sub, tools: true, structured: true, context: 200000}
+  # A model the laptop's lite-aicli configuration lists (its `models`); `GET …/v1/models` shows them.
+  - {provider: aicli, name: claude-sonnet-5-5, tools: true, structured: true, context: 200000}
 roles:
   outline.generate: gateway/claude-sub
-  node.explain: gateway/claude-sub
+  node.explain: aicli/claude-sonnet-5-5
   answer.compose: gateway/claude-sub
   answer.from_kb: gateway/claude-sub
   judge.freshness: gateway/claude-sub
   judge.sufficiency: gateway/claude-sub
   node.classify: gateway/claude-sub
   branch.compress: gateway/claude-sub
-  notes.update: gateway/claude-sub
+  notes.update: aicli/claude-sonnet-5-5
   kb.draft_entry: gateway/claude-sub

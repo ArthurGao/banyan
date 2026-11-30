@@ -402,6 +402,7 @@ providers:
   kimi:      {kind: openai_compatible, base_url: https://api.moonshot.ai/v1, api_key_env: MOONSHOT_API_KEY}
   ollama:    {kind: openai_compatible, base_url: http://127.0.0.1:11434/v1}
   gateway:   {kind: openai_compatible, base_url: http://127.0.0.1:<port>/v1}   # llm-gateway，仅本机开发
+  aicli:     {kind: openai_compatible, base_url: http://127.0.0.1:8800/aicli/a/<account>/v1, api_key_env: LITEAICLI_FACADE_KEY}   # lite-aicli hub（A4）
 models:
   - {provider: anthropic, name: <model>, tools: true, structured: true, context: 200000}
   - {provider: ollama, name: qwen3:8b, tools: false, structured: true, context: 32000}
@@ -415,6 +416,24 @@ roles:
 ```
 
 模型名一律来自配置，代码中不出现。provider `kind` 与 Pydantic AI 的对应关系以锁定版本的文档为准（context7；B1 锁定 `pydantic-ai-slim==2.63.0`）。
+
+**provider `aicli`（A4，2026-11-30）**：Banyan 进程里挂着 lite-aicli 的 hub（`lite-aicli[hub]` v0.2.0，`banyan/api/aicli.py`，挂在
+`/aicli`，在前端托管的兜底路由之前）。owner 笔记本上的 `liteaicli connect` 经 Caddy 拨进 `/aicli/connect`（WebSocket，配对 token），
+映射到 `aicli` 的 role 调 hub 的 OpenAI 兼容 facade `/aicli/a/<account>/v1`（只认 loopback 对端、拒绝转发头，key 为
+`LITEAICLI_FACADE_KEY`），所以就是一个 `openai_compatible` provider。设置：`BANYAN_AICLI_TOKENS_FILE` 与 `BANYAN_AICLI_ACCOUNT`
+同时设置或都不设，设置时 `LITEAICLI_FACADE_KEY` 必须有且 ≥ 32 字符，否则启动失败。v1 单用户（规则 11），只有一个 hub 账号。
+只有 `banyan.main` 与 `banyan.api.aicli` 导入 `lite_aicli`（import-linter）。
+
+"不可用"是自己的结果：facade 的 503 `liteaicli_connector_offline`（笔记本不在线）与 429 `liteaicli_over_limit`（订阅当日额度）
+仍记为 `error_kind=provider`（不加数据库枚举），但 `RoleError.unavailable` 标明是哪一种，消息换成固定文本（不显示 provider 原文）。
+交互请求得到 `connector_offline` / `aicli_over_limit`（§9），消息照旧记为 `failed`、可重试；后台任务（worker 的每种任务都包了这一层）
+**无限期暂停**（owner 2026-11-30）：`RetryLater` 不消耗次数、没有 24 小时窗口，额度用完等到服务器本地午夜（最多 6 小时），离线的 6 小时后
+才再试（兜底）——真正的恢复靠 lifespan 里的 watcher：每 5 s 看一次 hub 的在线连接（内存里，不查库），从离线变在线且可能有任务在等时，
+用一条 UPDATE 让因离线暂停的任务立即到期，有任务到期才唤醒 worker（`banyan/worker/connector.py`）。进程内记着离线暂停的任务数（启动后
+未知，第一次上线查一次；为 0 就不查库）；只等待（`RetryLater`）的任务不算 worker 的活动，Neon 照样休眠；watcher 出错记一行日志、按
+1→60 s 退避后继续。暂停原因写进任务的 `last_error`，是**标签而不是文案**：恢复按它精确匹配，不要改写。后台讲解在 hub 报告离线时
+（`node.explain` 走 facade）不写任何东西就暂停；调用本身才发现离线时，占位消息删除而不是标成 `failed`（该次尝试的 usage 照记，不再挂在消息上）。VM 上只有 `notes.update` 与
+`node.explain` 走 `aicli`（owner 2026-11-30），其余 role 仍走 llm-gateway（`deploy/oracle/roles.yaml.example`）。
 
 B1 实现要点：Pydantic AI 自带的输出重试关掉（`retries={"output": 0}`），由 role 层自己重试一次，每次尝试一行 usage；失败尝试的 token 取自
 `capture_run_messages`。测试与 `BANYAN_FAKES=1` 用 FakeLLM（Pydantic AI 的 `FunctionModel`），所以走的是真实的 role 层。
@@ -601,7 +620,9 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | GET | `/usage` | 每个主题：已提交答案数、KB 答案数、命中率、各 role token、估算节省（KB 答案数 × 本主题强模型答案平均 token）；`?topic_id=` 只看一个 |
 | GET | `/health` | 分层健康检查（见下） |
 
-`/health` 返回 `{status: ok|degraded|down, checks: {db, steward, search, roles: {<role>: ok|unreachable}}}`。`down` 只在 DB 不可用或 role 配置不合法时出现（这两者也会阻止启动）；steward、搜索或某个模型不可达时为 `degraded`，服务仍接受请求（§6.4 第 8 行、第 7 行）。响应里不含任何密钥或 URL 中的凭据。
+`/health` 返回 `{status: ok|degraded|down, checks: {db, steward, search, roles: {<role>: ok|unreachable}, aicli}}}`。`aicli`（A4）是
+lite-aicli connector 是否在线（`ok` / `unreachable` / `not_configured`，只看内存，不探测），仅作提示、不参与总状态：笔记本关机时
+`/health` 仍是 `ok`。`down` 只在 DB 不可用或 role 配置不合法时出现（这两者也会阻止启动）；steward、搜索或某个模型不可达时为 `degraded`，服务仍接受请求（§6.4 第 8 行、第 7 行）。响应里不含任何密钥或 URL 中的凭据。
 
 ### SSE 事件（`api/sse.py` 唯一定义）
 
@@ -625,6 +646,10 @@ error     {code, message}
 - 客户端断开但服务端在断开前已到达提交点 → 消息照常提交（提交一旦开始就做完，B1 实现并测试了提交中途断开）；客户端重连后用 `GET /branches/{id}/messages/latest` 取回。
 - 同一支线同一时刻只允许一个 `streaming` 消息；重复 POST 返回 409。
 - role 失败 → `error` 事件后关闭流，占位消息改为 `status=failed`（前端显示"重试"）。因此 `messages` 增加 `status (streaming|done|aborted|failed)`，列表与导出只取 `done`。
+- `error.code`：`role_<kind>`（`timeout`、`provider`、`validation`、`budget`），`internal`，`conflict`（大纲）；provider `aicli`（§7.1）
+  不可用时是 `connector_offline`（笔记本上的 connector 不在线）或 `aicli_over_limit`（订阅当日额度），`message` 为固定文本，前端按
+  code 显示本地化的提示（"你的电脑离线：在电脑上启动 liteaicli connect 后重试"），"重试"照旧。JSON 请求（归类）的 502 problem 用同样的 code
+  作 `title`。
 
 ## 10. 节点笔记与 HTML 导出
 
@@ -912,6 +937,25 @@ error     {code, message}
     (4) 导出目录是一串连续序号，改为与应用一致的 1 / 1.1 / 1.2.3（模板版本 2）；
     (5) 反馈备注原先只随反馈记录、重答看不到；owner 决定交给重答（§6.3），重答的 prompt 带上判断与备注（先写失败的测试）。
 
+### A4 — 订阅经 lite-aicli（2026-11-30）
+
+lite-aicli 设计 §14 的 A4：宿主 A（Banyan）在自己的仓库里接入 hub。owner 决定（2026-11-30）：connector 离线时后台任务无限期暂停；
+VM 上只有 `notes.update` 与 `node.explain` 改走 connector。
+
+- [x] 依赖 `lite-aicli[hub]` 取 v0.2.0 release wheel（uvicorn 0.54.0 → 0.55.0、typer 0.29.1 → 0.29.3 随锁文件升级）；import-linter 契约：只有 `banyan.main`、`banyan.api.aicli` 导入 `lite_aicli`
+- [x] 设置 `BANYAN_AICLI_TOKENS_FILE`、`BANYAN_AICLI_ACCOUNT`、`LITEAICLI_FACADE_KEY`（同时或都不设；半配置启动失败）
+- [x] hub 与 worker 必须在同一进程（Codex review 发现：分开跑时暂停的任务要等 6 小时兜底）：配置了 hub 时
+  `BANYAN_RUN_WORKER=false` 启动失败，`banyan worker` 拒绝启动（退出码 2），worker 跑在 `banyan serve` 里（VM 本来就是）
+- [x] hub 挂在 `/aicli`（前端兜底路由之前；兜底路由把挂载点当 API 自己的路径）
+- [x] role 层：`RoleError.unavailable`（`connector_offline` / `over_limit`，来自 `ModelHTTPError.provider_error_type`），固定消息，`error_kind` 仍为 `provider`
+- [x] 任务暂停不耗次数、无 24 小时窗口；connector 重连时暂停的任务立即到期并唤醒 worker
+- [x] SSE / problem code `connector_offline`、`aicli_over_limit`；前端中英文提示，保留"重试"
+- [x] `/health` 的 `aicli`（不参与总状态）
+- [x] 部署：Caddy 对 `/aicli/a/*` 回 404；env 与 roles 模板；配对与离线说明（`deploy/oracle/README.md`）
+- 验收：Banyan 全部检查通过；本机端到端（真 uvicorn 挂 hub ← 真 connector（`run_connector`）→ loopback 上的假 OpenAI 上游，
+  `tests/integration/test_aicli_e2e.py`）；owner 机器上一个 role 经 connector 真实服务、离线暂停的任务在 connector 回来后继续（待 owner 同意后部署验收）
+- **收尾记录**：待 /simplify 与 Codex review。
+
 ### 之后（v2 候选）
 
 - 导入 Claude / ChatGPT 导出的历史对话
@@ -931,6 +975,9 @@ error     {code, message}
 6. ~~Claude Agent SDK 模式~~ **已解决（2026-11-13，owner 同意）**：不单独做。Claude 订阅经 llm-gateway v2.1（`/v1/chat/completions` 支持客户端工具）
    走现有 role 层：roles 文件里 provider `openai_compatible` 指向网关、模型 `claude-sub`；工具仍是 Banyan 自己的 `kb_search` / `web_search` /
    `web_fetch`，入库路径不变。`-m llm` 与结构化 role 已经实测通过（§12 B4）。只适用于宿主机上的 `banyan serve`（网关只听 loopback）。
+   **补充（2026-11-30，A4）**：部署在 VM 上时，订阅也可以来自 owner 自己的电脑——provider `aicli`（§7.1）经 Banyan 里挂的 lite-aicli hub 与
+   笔记本上的 `liteaicli connect`，同样是 `openai_compatible`，工具与入库路径不变；VM 上只有 `notes.update`、`node.explain` 这样配置，
+   connector 离线时交互请求报 `connector_offline`，后台任务暂停到它回来。
 7. ~~License~~ **已解决（2026-11-13，owner 同意）**：Apache-2.0，与 lite-rag、llm-steward、lite-mem 一致；仓库根目录 `LICENSE`，`backend/pyproject.toml` 已声明。
 8. **记忆是否先确认再生效**（§8.5）：steward 默认自动写入。v1 接受自动写入 + 可删除 + 可置顶（B5 实现记忆页）。若要"确认后生效"，需向 steward 提 namespace 级 `memory_policy: confirm` 的变更需求。**已决定（2026-11-13，owner）**：接受 v1 的降级（自动写入 + 记忆页可删除、可置顶），不向 steward 提 `memory_policy: confirm`。
 9. **判定阈值校准**：`judge.sufficiency` 的 `coverage` 由便宜模型自报，未校准。B3 验收后用真实问答样本抽查命中答案的反馈率，若 `wrong` 率明显高于路径 2，上调阈值或改用两段判定。
