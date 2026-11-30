@@ -120,6 +120,77 @@ async def test_asking_in_a_branch_sends_the_history_and_the_explanation(
     assert (latest["content_md"], latest["status"]) == ("Use NodePort.", "done")
 
 
+async def test_a_failed_answer_is_retried_without_asking_the_question_again(
+    api: httpx.AsyncClient, fake_llm: FakeLLM, db: Sessions
+) -> None:
+    """Design §9: the question that got no answer is answered again; the learner's message is
+    not written twice, and the history is what it was."""
+    fake_llm.script(Role.JUDGE_FRESHNESS, NOT_FRESH, NOT_FRESH, NOT_FRESH)
+    fake_llm.script(
+        Role.ANSWER_COMPOSE, "ClusterIP is the default.", ConnectionError("down"), "Use NodePort."
+    )
+    node = await _node(api)
+    branch = (await api.post(f"/v1/nodes/{node['id']}/branches", json={"title": "Q"})).json()
+    url = f"/v1/branches/{branch['id']}/ask"
+    await api.post(url, json={"question": "Default type?"})
+    failed = sse_events((await api.post(url, json={"question": "And from outside?"})).text)
+    assert failed[-1][0] == "error"
+    failed_id = (await api.get(f"/v1/branches/{branch['id']}/messages/latest")).json()["id"]
+
+    retried = sse_events((await api.post(f"/v1/messages/{failed_id}/retry")).text)
+    assert [retried[0][0], retried[-1][0]] == ["path", "done"]
+    assert retried[-1][1]["message_id"] != failed_id
+    messages = (await api.get(f"/v1/branches/{branch['id']}")).json()["messages"]
+    assert [(m["role"], m["content_md"]) for m in messages] == [
+        ("user", "Default type?"), ("assistant", "ClusterIP is the default."),
+        ("user", "And from outside?"), ("assistant", "Use NodePort."),
+    ]  # fmt: skip
+    prompt = fake_llm.calls_of(Role.ANSWER_COMPOSE)[-1].prompt
+    assert prompt.count("And from outside?") == 1 and "ClusterIP is the default." in prompt
+    assert [m.status for m in (await _db(db))["messages"] if m.role == MessageRole.ASSISTANT] == [
+        MessageStatus.DONE, MessageStatus.FAILED, MessageStatus.DONE,
+    ]  # fmt: skip
+
+    # Answered now: nothing is left to retry, with the old id or the new one.
+    for message_id in (failed_id, retried[-1][1]["message_id"]):
+        assert (await api.post(f"/v1/messages/{message_id}/retry")).status_code == 409
+    assert (await api.post(f"/v1/messages/{uuid.uuid4()}/retry")).status_code == 404
+    assert len(fake_llm.calls_of(Role.ANSWER_COMPOSE)) == 3
+
+
+async def test_an_older_failed_answer_cannot_be_retried_into_a_newer_question(
+    api: httpx.AsyncClient, fake_llm: FakeLLM
+) -> None:
+    fake_llm.script(Role.JUDGE_FRESHNESS, NOT_FRESH, NOT_FRESH, NOT_FRESH)
+    fake_llm.script(Role.ANSWER_COMPOSE, ConnectionError("down"), ConnectionError("down"), "Yes.")
+    node = await _node(api)
+    branch = (await api.post(f"/v1/nodes/{node['id']}/branches", json={"title": "Q"})).json()
+    latest = f"/v1/branches/{branch['id']}/messages/latest"
+    await api.post(f"/v1/branches/{branch['id']}/ask", json={"question": "First?"})
+    first_failed = (await api.get(latest)).json()["id"]
+    await api.post(f"/v1/branches/{branch['id']}/ask", json={"question": "Second?"})
+    second_failed = (await api.get(latest)).json()["id"]
+
+    assert (await api.post(f"/v1/messages/{first_failed}/retry")).status_code == 409
+    assert len(fake_llm.calls_of(Role.ANSWER_COMPOSE)) == 2  # nothing was asked of the model
+    retried = sse_events((await api.post(f"/v1/messages/{second_failed}/retry")).text)
+    assert retried[-1][0] == "done"
+    assert "Second?" in fake_llm.calls_of(Role.ANSWER_COMPOSE)[-1].prompt
+
+
+async def test_a_failed_explanation_is_retried(api: httpx.AsyncClient, fake_llm: FakeLLM) -> None:
+    fake_llm.script(Role.JUDGE_FRESHNESS, NOT_FRESH, NOT_FRESH)
+    fake_llm.script(Role.NODE_EXPLAIN, ConnectionError("down"), EXPLANATION)
+    node = await _node(api)
+    failed = sse_events((await api.post(f"/v1/nodes/{node['id']}/explain")).text)
+    failed_id = failed[0][1]["detail"]["message_id"]
+
+    retried = sse_events((await api.post(f"/v1/messages/{failed_id}/retry")).text)
+    assert retried[-1][0] == "done"
+    detail = (await api.get(f"/v1/nodes/{node['id']}")).json()
+    assert detail["explanation"]["content_md"] == EXPLANATION
+
+
 async def test_an_offline_connector_streams_its_own_code_and_a_fixed_message(
     api: httpx.AsyncClient, fake_llm: FakeLLM, db: Sessions
 ) -> None:

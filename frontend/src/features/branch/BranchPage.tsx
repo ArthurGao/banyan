@@ -166,9 +166,16 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
           </Button>
         </div>
       )}
-      {/* The last question has no answer and none is coming: say why (a stop, a failure). */}
+      {/* The last question has no answer and none is coming: say why (a stop, a failure) and offer it again. */}
       {!live && unanswered && (newest?.status === 'aborted' || newest?.status === 'failed') && (
-        <p className={cn('text-sm', newest.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{t(`branch.${newest.status}`)}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className={cn('text-sm', newest.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{t(`branch.${newest.status}`)}</p>
+          {!b.closed_at && (
+            <Button variant="outline" size="sm" onClick={() => void run((on, signal) => api.retryAnswer(newest.id, on, signal))}>
+              {t('app.retry')}
+            </Button>
+          )}
+        </div>
       )}
 
       <AskComposer

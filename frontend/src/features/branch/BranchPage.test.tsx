@@ -6,7 +6,7 @@ import { BranchPage } from '@/features/branch/BranchPage'
 import type { TopicContext } from '@/features/topic/context'
 import { readingOrder } from '@/lib/outline'
 import { json, mockApi, renderWithApp } from '@/test/api'
-import { TOPIC } from '@/test/fixtures'
+import { sse, TOPIC } from '@/test/fixtures'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -105,4 +105,25 @@ test('an answer committed between the two first requests still appears', async (
   renderBranch()
   expect(await screen.findByText('Pods group containers.')).toBeInTheDocument()
   expect(reads).toBe(2)
+})
+
+test('a question whose answer was stopped can be answered again from the page', async () => {
+  const question = message('m1', 'user', 'Why pods?')
+  const calls = mockApi({
+    'GET /v1/branches/b1': () => json({ branch, messages: [question] }),
+    'GET /v1/branches/b1/messages/latest': () => json(message('m2', 'assistant', '', 'aborted')),
+    'POST /v1/messages/m2/retry': () =>
+      sse([
+        ['path', { step: 'scope', status: 'ok', detail: { message_id: 'm3' } }],
+        ['token', { text: 'Pods group containers.' }],
+        ['done', { message_id: 'm3', source: 'llm', usage: { input: 1, output: 2 }, path: [], warnings: [] }],
+      ]),
+  })
+  renderBranch()
+  expect(await screen.findByText('Stopped; this answer was not saved.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Pods group containers.')).toBeInTheDocument()
+  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/v1/messages/m2/retry'])
+  // The question is not asked a second time.
+  expect(screen.getAllByText('Why pods?', { selector: 'p, li, div' }).filter((el) => el.closest('ol'))).toHaveLength(1)
 })

@@ -93,6 +93,9 @@ export const api = {
     request<MessageOut>('POST', `/v1/messages/${messageId}/feedback`, body),
   feedbackReanswer: (messageId: string, body: FeedbackIn, onEvent: OnEvent, signal: AbortSignal) =>
     postStream(`/v1/messages/${messageId}/feedback`, body, onEvent, signal),
+  /** The same question again after an answer that was stopped or failed; the question is not written twice. */
+  retryAnswer: (messageId: string, onEvent: OnEvent, signal: AbortSignal) =>
+    postStream(`/v1/messages/${messageId}/retry`, undefined, onEvent, signal),
   /** Stops an answer being written, here or in the background; nothing of it is kept (design §9). */
   // keepalive: the learner may leave the page right after stopping.
   stopMessage: (messageId: string) => request<undefined>('POST', `/v1/messages/${messageId}/stop`, undefined, { keepalive: true }),

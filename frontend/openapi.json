@@ -2788,6 +2788,54 @@
         ]
       }
     },
+    "/v1/messages/{message_id}/retry": {
+      "post": {
+        "description": "Answers again the question whose answer was stopped or failed; the question is not\nwritten a second time.",
+        "operationId": "retry_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "path, token…, done (or error)"
+          },
+          "409": {
+            "description": "the answer was not stopped or failed, its question was answered since, the branch is closed, or an answer is streaming on it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Answer",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
     "/v1/messages/{message_id}/stop": {
       "post": {
         "description": "Stops an answer that is being written: nothing of it is kept. Leaving the page does not\nstop it. An answer that already ended is left as it is.",

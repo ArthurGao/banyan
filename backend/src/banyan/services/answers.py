@@ -64,6 +64,7 @@ class AnswerStreaming(Conflict):
 
 
 EXPLANATION_CONTEXT_CHARS = 3000
+RETRYABLE = (MessageStatus.ABORTED, MessageStatus.FAILED)
 
 
 class RunningAnswers:
@@ -175,9 +176,7 @@ async def start_ask(
         raise Conflict("the branch is closed")
     node = await outline.get_node(s, branch.node_id)
     past = await branches.history(s, branch, rt.history_budget)
-    # With this question, does the branch hold enough new turns for an episode (design §8.5)?
-    unsent = await branches.unsent(s, branch)
-    episode_due = 1 + sum(m.role == MessageRole.USER for m in unsent) >= rt.episode_every
+    episode_due = await _episode_due(s, branch, rt, asking=1)
     s.add(
         Message(
             branch_id=branch_id,
@@ -188,6 +187,37 @@ async def start_ask(
     )
     inp = await _ask_input(s, node, branch_id, question, past, allow_web=allow_web)
     return inp.model_copy(update={"episode_due": episode_due})
+
+
+async def _episode_due(s: AsyncSession, branch: Branch, rt: Runtime, *, asking: int) -> bool:
+    """With the `asking` questions about to be written, does the branch hold enough new turns for
+    an episode (design §8.5)?"""
+    unsent = await branches.unsent(s, branch)
+    return asking + sum(m.role == MessageRole.USER for m in unsent) >= rt.episode_every
+
+
+async def start_retry(s: AsyncSession, message_id: uuid.UUID, rt: Runtime) -> AskInput:
+    """The same question again after an answer that was stopped or that failed (design §9): no
+    second message from the learner, the history as it was. Web search is allowed as by default:
+    what the learner chose for the lost answer is not stored."""
+    old = await get_or_404(s, Message, message_id)
+    if old.role != MessageRole.ASSISTANT or old.status not in RETRYABLE:
+        raise Conflict("only an answer that was stopped or that failed can be retried")
+    branch = await branches.get_branch(s, old.branch_id)
+    if branch.kind == BranchKind.MAIN:
+        return await start_explain(s, branch.node_id)  # 409 when it is explained by now
+    if branch.closed_at is not None:
+        raise Conflict("the branch is closed")
+    # Its own question, and still the branch's last message: not answered since, and no newer
+    # question that this retry would answer in its place.
+    asked = await branches.asked_for(s, old)
+    current = await branches.current_messages(s, branch.id)
+    if asked is None or current[-1].id != asked.id:
+        raise Conflict("the question was answered since, or a newer one was asked")
+    node = await outline.get_node(s, branch.node_id)
+    past = await branches.history(s, branch, rt.history_budget, until=asked.id)
+    inp = await _ask_input(s, node, branch.id, asked.content_md, past)
+    return inp.model_copy(update={"episode_due": await _episode_due(s, branch, rt, asking=0)})
 
 
 async def start_reanswer(s: AsyncSession, message_id: uuid.UUID, rt: Runtime) -> AskInput:

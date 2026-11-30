@@ -1552,6 +1552,38 @@ export type GiveFeedbackResponses = {
 
 export type GiveFeedbackResponse = GiveFeedbackResponses[keyof GiveFeedbackResponses];
 
+export type RetryAnswerData = {
+    body?: never;
+    path: {
+        /**
+         * Message Id
+         */
+        message_id: string;
+    };
+    query?: never;
+    url: '/v1/messages/{message_id}/retry';
+};
+
+export type RetryAnswerErrors = {
+    /**
+     * the answer was not stopped or failed, its question was answered since, the branch is closed, or an answer is streaming on it
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RetryAnswerError = RetryAnswerErrors[keyof RetryAnswerErrors];
+
+export type RetryAnswerResponses = {
+    /**
+     * path, token…, done (or error)
+     */
+    200: unknown;
+};
+
 export type StopAnswerData = {
     body?: never;
     path: {

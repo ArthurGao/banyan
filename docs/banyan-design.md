@@ -609,6 +609,7 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | POST | `/topics/{id}/quick-ask` | 快速提问第二步：`{question, node_id | new_node, allow_web}` 建支线（`new_node` 时先插入 `origin=question` 的节点）并作答（SSE，同 `/branches/{id}/ask`） |
 | POST | `/messages/{id}/feedback` | `good` / `wrong` / `incomplete` + note + `reanswer`（默认 true）；后两者且 `reanswer=true` 时触发重答（SSE），否则同步返回 |
 | POST | `/messages/{id}/stop` | 停止一条正在写的回答（204；已结束的不变，未知 id 404；见下方 SSE 语义，2026-12-01） |
+| POST | `/messages/{id}/retry` | 对一条被停止或失败的回答重新作答（SSE，同 `/branches/{id}/ask`）：回答最后那个还没有答案的提问，不再写一条 user 消息；`main` 支线上等同重新讲解；该回答不是 `aborted`/`failed`、问题已有答案、支线已关闭或正在作答时 409（2026-12-01） |
 | GET | `/branches/{id}/messages/latest` | 离开页面或流中断后取回最新一条 assistant 消息（见下方 SSE 语义） |
 | GET | `/memory` | 学习者生效的记忆（steward memories，最新在前；`?cursor=&limit=`，§8.5） |
 | PATCH | `/memory/{id}` | `{pinned}`：始终应用（每次检索都带上） |
@@ -646,6 +647,7 @@ error     {code, message}
 - **客户端断开不是停止**（owner 2026-12-01 决定，取代原来的"断开即取消"）：离开页面、切到别的节点、关掉标签页，服务端只是不再转发事件，回答照常写完并在提交点提交（消息、`usage_log`、jobs 一个事务）；回来后前端轮询 `GET /branches/{id}/messages/latest`（或节点的 `explanation_status`）显示"正在写"，写完显示答案。离开后这次回答的 token 照花。
 - **停止是显式的**：用户点"停止" → `POST /messages/{id}/stop` → 服务端取消进行中的 LLM 调用，占位消息改为 `status=aborted`，已发生的 provider 调用照常记 `usage_log`（`ok=false, error_kind=aborted`），不入队任何 job。停止时已到达提交点 → 消息照常提交（提交一旦开始就做完）。正在后台写的回答（不是本页面在流）也能从支线页停止。
 - 脱离请求的回答由进程内的登记表（`RunningAnswers`，占位消息 id → task）持有：停止接口按 id 取消；进程关闭时全部取消（`aborted`）；进程崩溃的残留仍由 stale-stream sweeper 标为 `failed`。停止接口只对本进程里的回答有效（v1 单进程，API 与 worker 同进程）。后台任务（`node_explain`）的流被关闭仍然取消该回答，任务的取消语义不变。大纲生成的流不变（离开即取消）。
+- **重试**（owner 2026-12-01）：最后一问没有答案且不会再有（`aborted` 或 `failed`）时，支线页在原因旁显示"重试" → `POST /messages/{id}/retry`。历史与原来一样（截到该提问之前），是否联网按默认允许（丢掉的那次的选择没有存）。
 - 同一支线同一时刻只允许一个 `streaming` 消息；重复 POST 返回 409。
 - role 失败 → `error` 事件后关闭流，占位消息改为 `status=failed`（前端显示"重试"）。因此 `messages` 增加 `status (streaming|done|aborted|failed)`，列表与导出只取 `done`。
 - `error.code`：`role_<kind>`（`timeout`、`provider`、`validation`、`budget`），`internal`，`conflict`（大纲）；provider `aicli`（§7.1）
@@ -981,6 +983,7 @@ owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）�
 - [x] 前端：Stop 调停止接口再放开请求；离开页面只放开请求；支线页后台回答旁有 Stop；最后一问没有答案且不会再有时显示原因（已停止 / 失败）
 - [x] `GET /topics/{id}` 带 `branches`；大纲树在节点下列出支线，方向键也经过支线；新建、改名、移动、关闭支线后刷新主题
 - [x] 同日小改动：生成中的提示（首 token 前的占位、文末"还在写"、后台生成的转圈）、provenance 标签带 provider、删除主题的外键 500、`/assets/` 缺失回 404、旧 chunk 自动重载一次
+- [x] `POST /messages/{id}/retry` 与支线页的"重试"按钮（被停止或失败的回答；不重复写提问）
 - [x] e2e 用自己的构建目录（`frontend/e2e/dist`），不再重建正在被 `banyan serve` 使用的 `frontend/dist`
 - 验收：后端 467 通过（ruff、mypy、import-linter 全绿），前端 122 通过（typecheck、lint），e2e 9 通过（三个视口；新增"生成中离开再回来，答案在；支线在大纲里"）。
 - **收尾记录**：/simplify（四个角度）改了：`Runtime.running` 为 None 表示调用方自己管回答（任务），不再用 `background` 判断是否脱离；"支线读在提交前、最新回答读在提交后"的补读从支线页的 effect 挪进 `useLatestAnswer`；`message_id` 的解析收成 `answerOf` 一处；支线列表不加载 `summary_md`；回答后不再多刷一次主题。未改：`branches.node_id` 没有普通索引（要迁移，单用户数据量下先不加）；`RunningAnswers.stop` 的返回值留给测试；停止逻辑留在 `useStream`（三个页面共用，且停止可能早于下一次渲染）。
