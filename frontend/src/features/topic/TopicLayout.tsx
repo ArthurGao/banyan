@@ -2,7 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet, useLocation, useParams } from 'react-router'
+import { Link, Outlet, useLocation, useParams } from 'react-router'
 import { api } from '@/api/endpoints'
 import { QueryError, QueryLoading } from '@/components/QueryState'
 import { ResponsiveSplit } from '@/components/ResponsiveSplit'
@@ -66,7 +66,12 @@ export function TopicLayout() {
           }
         />
       ) : (
-        <p className="px-2.5 text-sm text-muted-foreground">{t('topics.draft')}</p>
+        <p className="px-2.5 text-sm text-muted-foreground">
+          {t('topics.draft')} ·{' '}
+          <Link to={`/topics/${topicId}`} className="text-kb hover:underline">
+            {t('node.goConfirm')}
+          </Link>
+        </p>
       )}
     </div>
   )

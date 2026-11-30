@@ -100,6 +100,7 @@ export const en: Messages = {
     markLearning: 'Mark as learning',
     closed: 'Closed',
     notConfirmed: 'Explanations are generated once the outline is confirmed.',
+    goConfirm: 'Confirm the outline →',
   },
   branch: {
     composer: 'Ask a follow-up…',

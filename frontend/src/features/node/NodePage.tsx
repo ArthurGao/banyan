@@ -98,7 +98,15 @@ function NodeView({ nodeId }: { nodeId: string }) {
       </header>
 
       <section aria-label={t('node.explanation')} className="mb-10">
-        {!confirmed && <p className="text-sm text-muted-foreground">{t('node.notConfirmed')}</p>}
+        {!confirmed && (
+          <p className="text-sm text-muted-foreground">
+            {t('node.notConfirmed')}{' '}
+            {/* The draft and its confirm button are on the topic page. */}
+            <Link to={`/topics/${topicId}`} className="text-kb hover:underline">
+              {t('node.goConfirm')}
+            </Link>
+          </p>
+        )}
         {/* The stored explanation once committed; the live stream until then (or when it failed). */}
         {explanation && (state.phase === 'idle' || state.phase === 'done') ? (
           <AssistantMessage message={explanation} onReanswer={reanswer} onChanged={() => void refresh()} />

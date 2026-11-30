@@ -11,12 +11,12 @@ afterEach(() => vi.restoreAllMocks())
 
 const context: TopicContext = { detail: { ...TOPIC, order: readingOrder(TOPIC.nodes) }, run: undefined }
 
-function renderNode(id: string) {
+function renderNode(id: string, ctx: TopicContext = context) {
   const node = NODES.find((n) => n.id === id)
   mockApi({ [`GET /v1/nodes/${id}`]: () => json({ node, explanation: null, explanation_status: 'failed', branches: [] }) })
   renderWithApp(
     <Routes>
-      <Route path="/topics/:topicId" element={<Outlet context={context} />}>
+      <Route path="/topics/:topicId" element={<Outlet context={ctx} />}>
         <Route path="nodes/:nodeId" element={<NodePage />} />
       </Route>
     </Routes>,
@@ -44,4 +44,11 @@ test('a node page leads back to its topic overview', async () => {
   renderNode('n3')
   const back = await screen.findByRole('link', { name: 'Kubernetes' })
   expect(back).toHaveAttribute('href', '/topics/t1')
+})
+
+test('before the outline is confirmed, the node page leads to where it is confirmed', async () => {
+  const draft = { ...TOPIC, topic: { ...TOPIC.topic, outline_status: 'draft' as const } }
+  renderNode('n1', { detail: { ...draft, order: readingOrder(draft.nodes) }, run: undefined })
+  const link = await screen.findByRole('link', { name: 'Confirm the outline →' })
+  expect(link).toHaveAttribute('href', '/topics/t1')
 })

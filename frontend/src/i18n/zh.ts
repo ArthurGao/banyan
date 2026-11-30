@@ -99,6 +99,7 @@ export const zh = {
     markLearning: '标记为学习中',
     closed: '已关闭',
     notConfirmed: '大纲确认后才生成讲解。',
+    goConfirm: '去确认大纲 →',
   },
   branch: {
     composer: '继续追问…',
