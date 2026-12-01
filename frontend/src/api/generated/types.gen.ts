@@ -390,6 +390,20 @@ export type Language = 'zh' | 'en' | 'mixed';
 export type Level = 'beginner' | 'intermediate' | 'advanced';
 
 /**
+ * MemoryCreate
+ */
+export type MemoryCreate = {
+    /**
+     * Content
+     */
+    content: string;
+    /**
+     * Pinned
+     */
+    pinned?: boolean;
+};
+
+/**
  * MemoryOut
  */
 export type MemoryOut = {
@@ -437,12 +451,19 @@ export type MemoryPageOut = {
 
 /**
  * MemoryPatch
+ *
+ * `pinned`: always apply this memory. `content`: new text (where the backend takes memories
+ * written by hand; 404 `not_supported` otherwise). At least one of the two.
  */
 export type MemoryPatch = {
     /**
+     * Content
+     */
+    content?: string | null;
+    /**
      * Pinned
      */
-    pinned: boolean;
+    pinned?: boolean | null;
 };
 
 /**
@@ -1374,6 +1395,39 @@ export type ListMemoriesResponses = {
 
 export type ListMemoriesResponse = ListMemoriesResponses[keyof ListMemoriesResponses];
 
+export type AddMemoryData = {
+    body: MemoryCreate;
+    path?: never;
+    query?: never;
+    url: '/v1/memory';
+};
+
+export type AddMemoryErrors = {
+    /**
+     * no such memory, or `not_supported`: no hand-written memories here
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+    /**
+     * steward is unreachable or not configured
+     */
+    503: unknown;
+};
+
+export type AddMemoryError = AddMemoryErrors[keyof AddMemoryErrors];
+
+export type AddMemoryResponses = {
+    /**
+     * Successful Response
+     */
+    201: MemoryOut;
+};
+
+export type AddMemoryResponse = AddMemoryResponses[keyof AddMemoryResponses];
+
 export type ListCandidatesData = {
     body?: never;
     path?: never;
@@ -1484,7 +1538,7 @@ export type DeleteMemoryResponses = {
 
 export type DeleteMemoryResponse = DeleteMemoryResponses[keyof DeleteMemoryResponses];
 
-export type PinMemoryData = {
+export type ChangeMemoryData = {
     body: MemoryPatch;
     path: {
         /**
@@ -1496,7 +1550,11 @@ export type PinMemoryData = {
     url: '/v1/memory/{memory_id}';
 };
 
-export type PinMemoryErrors = {
+export type ChangeMemoryErrors = {
+    /**
+     * no such memory, or `not_supported`: no hand-written memories here
+     */
+    404: unknown;
     /**
      * Validation Error
      */
@@ -1507,16 +1565,16 @@ export type PinMemoryErrors = {
     503: unknown;
 };
 
-export type PinMemoryError = PinMemoryErrors[keyof PinMemoryErrors];
+export type ChangeMemoryError = ChangeMemoryErrors[keyof ChangeMemoryErrors];
 
-export type PinMemoryResponses = {
+export type ChangeMemoryResponses = {
     /**
      * Successful Response
      */
     200: MemoryOut;
 };
 
-export type PinMemoryResponse = PinMemoryResponses[keyof PinMemoryResponses];
+export type ChangeMemoryResponse = ChangeMemoryResponses[keyof ChangeMemoryResponses];
 
 export type GiveFeedbackData = {
     body: FeedbackIn;

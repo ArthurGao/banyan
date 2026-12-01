@@ -468,6 +468,10 @@ provider 由配置决定（`BANYAN_SEARCH_PROVIDER`；**默认 Tavily**，owner 
 
 ## 8. llm-steward 集成
 
+> **Client 版（§14，C2 起）**：同一个 `StewardClient` Protocol 由 `banyan.knowledge.LocalKnowledge` 实现——知识与记忆是知识目录
+> （`BANYAN_KNOWLEDGE_DIR`）里的 Markdown 文件，检索是 SQLite FTS5 trigram，不经 steward。本节其余内容只适用于 server 版；
+> 两种实现共同遵守的语义由 `tests/unit/test_knowledge_contract.py` 钉住。设置了 `knowledge_dir` 就不能再设 `steward_url`。
+
 > 所有字段名、端点、请求体以 steward 的 OpenAPI 与 `docs/llm-steward-design.md` §5–§7 为准，本节只定义 Banyan 侧的语义与映射。
 
 ### 8.1 Steward 侧配置
@@ -1019,7 +1023,24 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     最终审查（全新 reviewer）修了：恢复后断言在零行时也会通过；SQLite 上限锁加了确定复现竞态的测试（去掉锁必红）；`migrate`
     在 SQLite 上指定旧版本时给清楚的错误。执行中发现计划漏掉的 PG 专有写法：`runs.py` 的 JSONB `||` 合并与 `has_key`、测试里的
     `isfinite()`，都已改。
-- [ ] **C2 本地知识库**（Markdown + SQLite FTS5，实现 `StewardClient` Protocol）
+- [x] **C2 本地知识库**（Markdown + SQLite FTS5，实现 `StewardClient` Protocol；`BANYAN_KNOWLEDGE_DIR`）
+  - `banyan/knowledge/`：`files.py`（frontmatter + 正文，原子写，被占用时重试）、`query.py`（问题拆成词与 3 字窗口；2 字词走 LIKE；
+    长条目按 `token_budget` 截取命中附近）、`index.py`（派生索引：条目、FTS5 trigram、幂等答复、反馈计数、墓碑、坏文件）、`local.py`
+  - 只认 `topic-*`、`_memory`、`_candidates` 三类目录；手改的文件增量重新索引，手写的新文件收录一次并补写 id；坏文件跳过、
+    `/health` 报 degraded；索引损坏或被删就从 Markdown 重建
+  - 在幂等键下写入的条目、卡片、记忆，id 由键派生（uuid5）：崩溃后重试落在同一个文件上，不会重复
+  - 记忆：不抽取；手动新增与编辑（`MemoryEditor`，`POST /v1/memory`、`PATCH /v1/memory/{id}` 可带 `content`；steward 不支持时
+    404 `not_supported`）；置顶的每次检索都带上；卡片来自高风险提议，接受后成为该主题的条目
+  - 规则 1、2 改写（知识只经 `StewardClient` Protocol）；import-linter：`banyan.knowledge` 自成一层
+  - 验收：SQLite 569 通过、PostgreSQL 569 通过；契约测试同一套用例跑在 `FakeSteward` 与 `LocalKnowledge` 上；端到端
+    `test_local_kb_first.py`（第一次走模型并写出 `.md`，换中文说法再问命中 KB 并引用该文件，"错了"记到该条目）两种数据库都过；
+    前端只重新生成了 OpenAPI client（typecheck 与 123 个测试通过）
+  - **收尾记录**：/simplify 发现一个 bug——Banyan 读回的文件被手改坏后，置顶、编辑、接受卡片会 500；改为 503 并指出文件（先红后绿）。
+    整理：读改写、幂等各收成一处，一个时钟，索引 `synchronous=NORMAL`。Codex 五条：四条成立已修（崩溃后重复、接受卡片后崩溃卡片复活、
+    frontmatter 的 `valid_to`、Windows 上删除坏索引前先关连接），一条驳回（反馈不校验 `retrieval_id`：唯一调用方是 Banyan 自己的 pipeline）。
+    最终审查四条重要问题都已修（长笔记被上下文预算丢弃、`topic-*` 以外的目录被改写、收录写入失败拖垮整个检索、崩溃后重复），
+    外加两字母词、假名与韩文、字符串标签、重复 id、`health()` 先扫描。未做：反馈在检索时加权、记录 `retrieval_id`（计数先留着）；
+    用 kind 列代替以 `_` 开头的目录约定。
 - [ ] **C3 client 形态与启动**（`BANYAN_EDITION`、数据目录、`banyan start`、token 交接、默认 roles、`/v1/meta`）；
   另有 owner 2026-12-01 同意的一项：lite-aicli 回 `liteaicli_busy`（429，并发名额满）时，任务像 connector 离线一样暂停等待、
   不耗次数，交互请求排队或给出可重试的提示，而不是直接失败
@@ -1073,4 +1094,4 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
   `localhost`。数据库用 SQLite；知识库是本地 Markdown（每条一个 `.md`，SQLite FTS5 trigram 索引），实现同一个 `StewardClient`
   Protocol，pipeline 不变；模型只经本机登录的 CLI（Claude Code、Codex、Gemini CLI）走 lite-aicli 的本地入口，不用 API key；
   DeepSeek 暂不做；macOS、Windows、Linux 三平台。记忆只做手动与置顶。两种形态不混搭。
-- 规则 1 的改写（知识只经 `StewardClient` Protocol：server 版是 steward，client 版是本地 Markdown）随 C2 落地。
+- 规则 1 已改写（C2）：知识只经 `StewardClient` Protocol——server 版是 steward，client 版是本地 Markdown（§8 开头）。

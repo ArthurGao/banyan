@@ -130,7 +130,7 @@ async def client_for(
     *,
     token: str | None = None,
     web: Web | None = None,
-    steward: FakeSteward | None = None,
+    steward: StewardClient | None = None,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """An in-process client of the app on `url`, with `steward` (default: an empty FakeSteward)
     and `llm` (default: FakeLLM); no web unless `web` is given."""

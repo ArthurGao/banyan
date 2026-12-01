@@ -126,10 +126,10 @@ created_at: 2026-12-01T10:00:05Z
 | 方法 | 本地实现 |
 |---|---|
 | `health` | 目录可写、索引可打开 → `ok` |
-| `retrieve` | 先同步索引（按文件 mtime 增量扫描，用户手改过的文件也会被收进来），FTS5 BM25 取 top_k；过滤 `status=deprecated` 与过期 `valid_to`；`include_memory` 时把置顶记忆附上；`retrieval_id` 记入索引库以便反馈 |
+| `retrieve` | 先同步索引（按文件 mtime 增量扫描，用户手改过的文件也会被收进来），FTS5 BM25 取 top_k；过滤 `status=deprecated` 与过期 `valid_to`（frontmatter 字段优先于标签）；长条目按 `token_budget` 截取命中附近；`include_memory` 时置顶记忆在前、其余按命中 |
 | `ensure_collection` | 建目录，返回目录名作 id |
 | `create_entry` | `risk_level=high` → 写 `_candidates/`，返回 `candidate_id`；否则直接写主题目录，返回 `entry_id`（对应 steward 的 `review_policy` low/medium → auto） |
-| `feedback` | 索引库里累加 helpful / unhelpful，检索时作轻微加权 |
+| `feedback` | 索引库里按条目累加 helpful / unhelpful（C2：暂不参与排序，也不校验 `retrieval_id`） |
 | `deprecate_entry` | 改 frontmatter `status: deprecated` |
 | `submit_episode` | 见 D5 |
 | `list_memories` / `set_memory_pinned` / `delete_memory` | 读写 `_memory/` |
@@ -210,7 +210,7 @@ Server 版的记忆由 lite-mem 抽取（需要 Ollama）。Client 版：
 
 A 需要记忆页加"新增 / 编辑"，目前 server 版的记忆页没有（steward 不提供手动新增）。接口 [agent 建议]：不改 `StewardClient`，
 另加一个只有 `LocalKnowledge` 实现的 `MemoryEditor` Protocol（`add_memory`、`update_memory`）；新端点
-`POST /v1/memories`、`PATCH /v1/memories/{id}` 在没有这项能力的形态下回 404（`problem code: not_supported`），`/v1/meta`
+`POST /v1/memory`、`PATCH /v1/memory/{id}`（沿用现有单数路由，C2 实现） 在没有这项能力的形态下回 404（`problem code: not_supported`），`/v1/meta`
 声明 `memory_manual_edit`。这是公开 API 的新增（OpenAPI 与前端生成的 client 都会变），server 版的类型不受影响。
 
 ## 5. 架构改动

@@ -21,6 +21,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from banyan.api import aicli, errors, system, v1
 from banyan.config import Settings
 from banyan.jobs.runner import Activity
+from banyan.knowledge import LocalKnowledge
 from banyan.llm import RoleClient, load_roles
 from banyan.llm.fakes import FakeLLM, demo_answers
 from banyan.pipeline.types import CHARS_PER_TOKEN
@@ -187,7 +188,7 @@ async def worker_context(
         schema=settings.db_schema,
         connect_timeout_s=settings.db_connect_timeout_s,
     )
-    owned = _steward_from(settings) if steward is None and not settings.fakes else None
+    owned = _knowledge_from(settings) if steward is None and not settings.fakes else None
     ctx = WorkerContext(
         sessions=session_factory(engine),
         llm=llm or _llm_from(settings),
@@ -239,7 +240,10 @@ def _web_from(settings: Settings) -> Web | None:
     return Web(TavilySearch(settings.search_api_key), fetcher, settings.search_max_results)
 
 
-def _steward_from(settings: Settings) -> HttpStewardClient | None:
+def _knowledge_from(settings: Settings) -> HttpStewardClient | LocalKnowledge | None:
+    """The knowledge backend: the local Markdown folder (client edition) or steward (server)."""
+    if settings.knowledge_dir is not None:
+        return LocalKnowledge(settings.knowledge_dir)
     if settings.steward_url is None:
         return None
     # Settings guarantees both keys once the URL is set.

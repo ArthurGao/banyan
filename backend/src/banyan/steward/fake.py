@@ -22,6 +22,7 @@ from banyan.steward.client import (
     StewardHealth,
     StewardRejected,
     StewardUnavailable,
+    keyset_page,
 )
 
 
@@ -182,7 +183,7 @@ class FakeSteward:
     ) -> Page[Memory]:
         self._check()
         live = [mem.view(i) for i, mem in self.memories.items() if mem.status == "active"]
-        return _page(live[::-1], cursor, limit)  # newest first
+        return keyset_page(live[::-1], cursor, limit)  # newest first
 
     async def set_memory_pinned(
         self, memory_id: str, pinned: bool, *, idempotency_key: str
@@ -202,7 +203,7 @@ class FakeSteward:
     ) -> Page[Candidate]:
         self._check()
         pending = [c for i, c in self.candidates.items() if i not in self.decisions]
-        return _page(pending, cursor, limit)
+        return keyset_page(pending, cursor, limit)
 
     async def decide_candidate(
         self, candidate_id: str, *, accept: bool, user_id: str, note: str | None = None,
@@ -215,6 +216,23 @@ class FakeSteward:
             raise StewardRejected(409, "the candidate is decided already")
         self.decisions[candidate_id] = accept
 
+    async def add_memory(
+        self, user_id: str, content: str, *, pinned: bool = False, idempotency_key: str
+    ) -> Memory:
+        self._check()
+        if idempotency_key not in self._replies:
+            new_id = str(uuid.uuid4())
+            self.memories[new_id] = FakeMemory(content, pinned=pinned)
+            self._replies[idempotency_key] = new_id
+        memory_id = self._replies[idempotency_key]
+        assert isinstance(memory_id, str)
+        return self.memories[memory_id].view(memory_id)
+
+    async def update_memory(self, memory_id: str, content: str, *, idempotency_key: str) -> Memory:
+        memory = self._memory(memory_id)
+        memory.content = content
+        return memory.view(memory_id)
+
     def _memory(self, memory_id: str) -> FakeMemory:
         self._check()
         if memory_id not in self.memories:
@@ -224,11 +242,3 @@ class FakeSteward:
     def _check(self) -> None:
         if self.unavailable:
             raise StewardUnavailable("steward unreachable (fake)")
-
-
-def _page[T: (Memory, Candidate)](items: list[T], cursor: str | None, limit: int) -> Page[T]:
-    """Keyset paging like steward's: the cursor is the last id of the previous page."""
-    start = next((n + 1 for n, item in enumerate(items) if item.id == cursor), 0) if cursor else 0
-    chunk = items[start : start + limit]
-    more = start + limit < len(items)
-    return Page(chunk, chunk[-1].id if more and chunk else None)

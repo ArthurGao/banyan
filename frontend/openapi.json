@@ -688,6 +688,26 @@
         "title": "Level",
         "type": "string"
       },
+      "MemoryCreate": {
+        "properties": {
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MemoryCreate",
+        "type": "object"
+      },
       "MemoryOut": {
         "properties": {
           "content": {
@@ -758,15 +778,33 @@
         "type": "object"
       },
       "MemoryPatch": {
+        "description": "`pinned`: always apply this memory. `content`: new text (where the backend takes memories\nwritten by hand; 404 `not_supported` otherwise). At least one of the two.",
         "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
           "pinned": {
-            "title": "Pinned",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
           }
         },
-        "required": [
-          "pinned"
-        ],
         "title": "MemoryPatch",
         "type": "object"
       },
@@ -2490,6 +2528,57 @@
         "tags": [
           "memory"
         ]
+      },
+      "post": {
+        "description": "A memory written by the learner (client edition, spec D5).",
+        "operationId": "add_memory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such memory, or `not_supported`: no hand-written memories here"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "steward is unreachable or not configured"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Memory",
+        "tags": [
+          "memory"
+        ]
       }
     },
     "/v1/memory/candidates": {
@@ -2665,8 +2754,8 @@
         ]
       },
       "patch": {
-        "description": "`pinned`: always apply this memory (it is in every answer's context).",
-        "operationId": "pin_memory",
+        "description": "`pinned`: always apply this memory (it is in every answer's context); `content`: new text.",
+        "operationId": "change_memory",
         "parameters": [
           {
             "in": "path",
@@ -2700,6 +2789,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "no such memory, or `not_supported`: no hand-written memories here"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2719,7 +2811,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Pin Memory",
+        "summary": "Change Memory",
         "tags": [
           "memory"
         ]

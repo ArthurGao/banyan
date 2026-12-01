@@ -111,6 +111,8 @@ layers = [
     "banyan.api | banyan.worker",
     "banyan.services",
     "banyan.pipeline | banyan.export",
+    # The client edition's implementation of the StewardClient Protocol (design §14).
+    "banyan.knowledge",
     "banyan.llm | banyan.tools | banyan.steward",
     "banyan.models",
     "banyan.storage",
@@ -126,6 +128,7 @@ source_modules = [
     "banyan.llm",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -143,6 +146,7 @@ source_modules = [
     "banyan.export",
     "banyan.llm",
     "banyan.tools",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -162,6 +166,7 @@ source_modules = [
     "banyan.export",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -183,11 +188,12 @@ forbidden_modules = [
     "banyan.llm",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Knowledge and memory engines are reached only through steward (AGENTS.md rule 1)"
+name = "No knowledge or memory engine inside Banyan: steward or the local Markdown store (AGENTS.md rule 1)"
 type = "forbidden"
 source_modules = ["banyan"]
 forbidden_modules = ["lite_rag", "lite_mem", "mem0", "llm_steward"]

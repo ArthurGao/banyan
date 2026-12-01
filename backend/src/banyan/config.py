@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     steward_api_key: SecretStr | None = None
     steward_review_key: SecretStr | None = None
     steward_timeout_s: float = Field(default=10.0, gt=0)
+    # The client edition's knowledge base (design §14): a folder of Markdown files used instead of
+    # steward. The editions do not mix, so it cannot be set together with steward_url.
+    knowledge_dir: Path | None = None
     # Where steward puts KB cards the learner accepts (its `kb.suggest_collection`, design §8.5).
     steward_inbox: str = Field(default="inbox", min_length=1, max_length=200)
 
@@ -154,6 +157,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "steward_url is set: steward_api_key and steward_review_key are required too"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _one_knowledge_backend(self) -> Self:
+        if self.knowledge_dir is not None and self.steward_url is not None:
+            raise ValueError("knowledge_dir and steward_url are both set: use one or the other")
         return self
 
     @model_validator(mode="after")
