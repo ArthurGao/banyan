@@ -214,8 +214,11 @@ exports
   24 小时内结束**（steward 的 `Idempotency-Key` 只保留 24 小时，§8.4），所以退避上限与最大次数的乘积受此约束。
 - `idempotency_key` 由业务来源派生（如 `kb_propose:<message_id>`），不是随机值，重试复用同一个。
 - **任务运行时的细则（B2 实现，`banyan/jobs/`）**：每次领取生成一个 token 写进 `locked_by`，心跳、完成、失败都要匹配它，
-  丢了租约的处理器被取消、结果作废；有并发上限的种类在一个事务级 advisory lock 下"计数 + 领取"；同一 `dedupe_key` 同时只跑一个任务；
-  时间一律取数据库时钟。暂停或超预算的 run 把等待中的任务挂起（`run_after = infinity`），恢复时立即到期；run 的状态在它的任务结束
+  丢了租约的处理器被取消、结果作废；有并发上限的种类在一个锁下"计数 + 领取"（PostgreSQL 用事务级 advisory lock；SQLite 即 client 版
+  只有一个进程，用进程内的锁）；同一 `dedupe_key` 同时只跑一个任务。时间一律取**应用时钟**（`banyan/storage/clock.py`，UTC；
+  C1 起取代数据库时钟，因为 SQLite 没有时区）：前提是 API 与 worker 在同一台主机上，或主机时钟已同步——两种形态都满足。
+  暂停或超预算的 run 把等待中的任务挂起（`run_after = PARKED`，固定的 9999-12-31 UTC；C1 前是 PostgreSQL 的 `'infinity'`，
+  迁移 0010 换掉），恢复时立即到期；run 的状态在它的任务结束
   （done / dead）时结算，读进度不写库。一个 run 启动时若某节点已有 prefetch 任务在等，那个任务改归这个 run。
 - **流式回答保活**：回答进行中每 `BANYAN_STREAM_STALE_S / 3` 刷新一次占位消息的 `updated_at`；清扫器只把超过 `BANYAN_STREAM_STALE_S`
   没刷新的 `streaming` 占位改成 `failed`（进程死掉留下的），不会误伤正在进行的长回答。
@@ -990,6 +993,37 @@ owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）�
   Codex review 两项，都已修（先红后绿）：P1 回答失败正在落库时被停止，占位会停在 `streaming` 直到 sweeper——所有结局的写入都走 `_through`（开始了就写完，再放行取消）；P2 点停止后立刻离开页面，停止请求可能被浏览器取消——该请求带 `keepalive`。修复很小且不涉及 §4、§6、§8，没有再跑一次 Codex。
   实现中发现并修的两个时序问题：客户端在读第一个事件前就断开时，回答 task 还没建，占位会一直 `streaming`（task 现在在 `stream_answer` 里立即创建）；支线页首次加载时答案恰好在两个请求之间提交，页面不再刷新（见上，`useLatestAnswer`）。
 
+### C0–C4 — Client 版（2026-12-01）
+
+owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——下载一个 zip、解压、运行，浏览器打开 `localhost` 就能用。设计见 §14
+与 `docs/superpowers/specs/2026-12-01-client-edition-design.md`；C0 / C1 的计划在 `docs/superpowers/plans/2026-12-01-client-c0-c1-sqlite.md`。
+
+- [x] **C0 可行性 spike**（丢弃式）：FTS5 trigram 中文检索、进程内 lite-aicli 本地入口的流式输出、PyInstaller onedir 打包后运行，三项都成立
+  （结论在 spec §10；三平台留到 C4 的 CI）
+- [x] **C1 方言无关的数据库**：后端在 PostgreSQL 与 SQLite 上跑同一套测试
+  - 可移植列类型（`models/types.py`：`Json`、`StrList`、`UuidList`、`UtcDateTime`），部分索引两种方言同一条件（`partial_index`）
+  - 任务队列：`PARKED` 哨兵取代 `'infinity'`（迁移 0010，只在 PG 上执行），应用时钟取代数据库时钟，SQLite 上的上限锁在进程内
+  - 服务层去掉 PG 专有写法：`DISTINCT ON` → 窗口函数，`unnest` / `&&` → Python 求交，JSONB `||` / `has_key` → Python 合并，
+    `postgresql.insert` → 按方言选择
+  - SQLite 建库（`banyan/bootstrap.py`）：首次 `create_all` + stamp head；`SQLITE_BASELINE = "0010"` 之后的迁移必须两种方言都能跑
+    （`render_as_batch`，测试里降到 baseline 再升回 head）；`banyan migrate` 在 SQLite 上只接受 head
+  - 测试：`BANYAN_TEST_DATABASE_URL` 决定方言（SQLite 每个测试一个新文件）；CI 新增 `backend-sqlite` job
+  - 验收：SQLite 489 通过、PostgreSQL 489 通过（零跳过），ruff、mypy、import-linter 全绿；PG 上 `alembic check` 无漂移；前端未改
+    （typecheck、123 个测试通过）。CI 的新 job 要推送后才跑。
+  - **收尾记录**：/simplify（四个角度）改了：一个时钟（`storage/clock.py`）、`partial_index()` 去掉条件的重复书写、bootstrap 只建一个引擎、
+    `StrList` 用 `with_variant`、`next_due_s` 一次查询、`JobQueue` 要求绑定了引擎的 sessionmaker、fixture `pg_url` 改名 `db_url`。
+    未改：按方言分支的两个测试不拆（拆开就要按方言 skip，CI 不允许 skip）；`expired_entries` 每次读全部过期 web 回答的 id 列表、
+    sweep 逐行更新（单用户规模可忽略）。
+    Codex 两条都驳回：应用时钟在多主机下会误判租约（API、hub 与 worker 同进程同主机，写进 §4 的前提）；SQLite 并发领取会
+    `database is locked`（pysqlite 的 SELECT 不在事务里、UPDATE 按 busy_timeout 等待；20 个并发领取的测试在 SQLite 上通过）。
+    最终审查（全新 reviewer）修了：恢复后断言在零行时也会通过；SQLite 上限锁加了确定复现竞态的测试（去掉锁必红）；`migrate`
+    在 SQLite 上指定旧版本时给清楚的错误。执行中发现计划漏掉的 PG 专有写法：`runs.py` 的 JSONB `||` 合并与 `has_key`、测试里的
+    `isfinite()`，都已改。
+- [ ] **C2 本地知识库**（Markdown + SQLite FTS5，实现 `StewardClient` Protocol）
+- [ ] **C3 client 形态与启动**（`BANYAN_EDITION`、数据目录、`banyan start`、token 交接、默认 roles、`/v1/meta`）
+- [ ] **C4 打包与三平台 CI**（PyInstaller onedir，四个产物，zip 解压即用）
+- [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
+
 ### 之后（v2 候选）
 
 - 导入 Claude / ChatGPT 导出的历史对话
@@ -1027,3 +1061,14 @@ owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）�
 | 按 entry 的反馈端点 | 不经 retrieval 的条目评价 | 只对本次检索的 item 反馈（§6.3） |
 | SDK 写入方法接受调用方的 `idempotency_key` | 用 SDK 客户端发请求，同时保留按来源派生的键 | httpx 直接调 REST，只用 SDK 的模型（§8.3） |
 | `EntryCreate.author_type`（`ai`） | 模型生成的条目如实记录作者，steward 的审核与统计能区分 | tag `author:ai`（§8.1、§8.2） |
+
+## 14. 两种形态：Server 版与 Client 版（2026-12-01）
+
+完整设计：`docs/superpowers/specs/2026-12-01-client-edition-design.md`（owner 2026-12-01 审批）。要点：
+
+- **Server 版**不变：PostgreSQL + llm-steward + 部署在 VM / 本机（§12 B6、A4）。
+- **Client 版**：下载对应平台的 zip（PyInstaller onedir，不需要 Python / uv / Docker / Postgres / Ollama），解压运行，浏览器打开
+  `localhost`。数据库用 SQLite；知识库是本地 Markdown（每条一个 `.md`，SQLite FTS5 trigram 索引），实现同一个 `StewardClient`
+  Protocol，pipeline 不变；模型只经本机登录的 CLI（Claude Code、Codex、Gemini CLI）走 lite-aicli 的本地入口，不用 API key；
+  DeepSeek 暂不做；macOS、Windows、Linux 三平台。记忆只做手动与置顶。两种形态不混搭。
+- 规则 1 的改写（知识只经 `StewardClient` Protocol：server 版是 steward，client 版是本地 Markdown）随 C2 落地。

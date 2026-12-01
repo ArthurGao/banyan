@@ -50,6 +50,10 @@ process); roles can run on the owner's subscription through `liteaicli connect`;
 connector is offline spends no attempt and resumes when it reconnects. Accepted on the owner's machine; the VM
 deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
 
+**Client edition in progress (design §12 C0–C4, §14; owner 2026-12-01)**: a zip people download, unzip and run, on
+SQLite, a local Markdown knowledge base and the CLIs they are signed in to. C0 (spike) and C1 (the backend on SQLite as
+well as PostgreSQL) are done; tests pick the dialect from `BANYAN_TEST_DATABASE_URL`. Rule 1 changes with C2.
+
 ## Non-negotiable rules
 
 1. **Knowledge and memory go through steward only.** Banyan never imports `lite_rag`, `lite_mem` or `mem0`,
