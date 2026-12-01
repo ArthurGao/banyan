@@ -23,6 +23,7 @@ export const zh = {
   failure: {
     connector_offline: '你的电脑离线：在电脑上启动 liteaicli connect 后重试。',
     aicli_over_limit: '订阅今日额度已用完：明天再试。',
+    aicli_busy: '订阅正忙于其他回答：稍等片刻再试。',
   },
   token: {
     title: '输入 API token',
@@ -239,6 +240,9 @@ export const zh = {
     reject: '不要',
     risk: { low: '低风险', medium: '中风险', high: '高风险' },
     note: '备注（可选）',
+    add: '添加记忆',
+    newLabel: '新记忆',
+    editLabel: '编辑记忆',
   },
   quickAsk: {
     placeholder: '快速提问：直接问，自动归到大纲里的节点',

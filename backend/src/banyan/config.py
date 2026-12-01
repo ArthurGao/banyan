@@ -15,6 +15,9 @@ TEST_SCHEMA_SUFFIX = "_test"
 # lite-aicli's account names (its `protocol.ACCOUNT`; config does not import it, a test compares).
 AICLI_ACCOUNT = r"[a-z0-9][a-z0-9_-]{0,62}"
 MIN_FACADE_KEY = 32  # characters, as lite-aicli asks of LITEAICLI_FACADE_KEY
+# Where the client edition serves lite-aicli's local entrance (banyan.client.aicli, banyan.main).
+LOCAL_AICLI = "/_aicli"
+
 ONE_PROCESS = (
     "the lite-aicli hub resumes paused jobs in the process that runs the worker: with "
     "BANYAN_AICLI_TOKENS_FILE set, run the worker inside `banyan serve` (BANYAN_RUN_WORKER=true), "
@@ -25,6 +28,9 @@ ONE_PROCESS = (
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BANYAN_", env_file=".env", extra="ignore")
 
+    # The server edition (deployed, steward) or the client edition (on the learner's computer:
+    # SQLite, the local knowledge folder, one process; design §14, set up by `banyan start`).
+    edition: Literal["server", "client"] = "server"
     # Required on purpose: a default would point a forgotten environment at some database.
     database_url: str
     db_schema: str = Field(default=DEFAULT_DB_SCHEMA, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
@@ -86,6 +92,9 @@ class Settings(BaseSettings):
     steward_api_key: SecretStr | None = None
     steward_review_key: SecretStr | None = None
     steward_timeout_s: float = Field(default=10.0, gt=0)
+    # The client edition's knowledge base (design §14): a folder of Markdown files used instead of
+    # steward. The editions do not mix, so it cannot be set together with steward_url.
+    knowledge_dir: Path | None = None
     # Where steward puts KB cards the learner accepts (its `kb.suggest_collection`, design §8.5).
     steward_inbox: str = Field(default="inbox", min_length=1, max_length=200)
 
@@ -154,6 +163,24 @@ class Settings(BaseSettings):
             raise ValueError(
                 "steward_url is set: steward_api_key and steward_review_key are required too"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _client_edition(self) -> Self:
+        if self.edition != "client":
+            return self
+        if not self.database_url.startswith("sqlite"):
+            raise ValueError("the client edition keeps its data in SQLite: database_url")
+        if self.knowledge_dir is None:
+            raise ValueError("the client edition needs its knowledge folder: knowledge_dir")
+        if not self.run_worker:
+            raise ValueError("the client edition is one process (SQLite): run_worker must be on")
+        return self
+
+    @model_validator(mode="after")
+    def _one_knowledge_backend(self) -> Self:
+        if self.knowledge_dir is not None and self.steward_url is not None:
+            raise ValueError("knowledge_dir and steward_url are both set: use one or the other")
         return self
 
     @model_validator(mode="after")

@@ -5,10 +5,12 @@ rule 6). FakeSteward; the wire contract is in tests/contract/test_memory_contrac
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
 
+from banyan.knowledge import LocalKnowledge
 from banyan.llm.fakes import FakeLLM
 from banyan.main import create_app
 from banyan.steward import Candidate, FakeSteward, Memory
@@ -129,3 +131,71 @@ async def test_each_write_carries_its_own_idempotency_key(
 async def test_a_rejected_card_is_rejected(api: httpx.AsyncClient, steward: FakeSteward) -> None:
     await api.post(f"/v1/memory/candidates/{C1}", json={"decision": "reject", "note": "too vague"})
     assert steward.decisions == {C1: False}
+
+
+# Memories the learner writes (client edition, spec D5) ----------------------------------------
+
+
+@pytest.fixture
+async def api_local(migrated_url: str, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    local = LocalKnowledge(tmp_path / "kb")
+    async with client_for(migrated_url, FakeLLM(), token=API_TOKEN, steward=local) as client:
+        yield client
+
+
+async def test_a_memory_can_be_added_and_edited(api_local: httpx.AsyncClient) -> None:
+    created = await api_local.post("/v1/memory", json={"content": "我偏好先看例子", "pinned": True})
+    assert created.status_code == 201, created.text
+    assert (created.json()["content"], created.json()["pinned"]) == ("我偏好先看例子", True)
+    memory_id = created.json()["id"]
+    edited = await api_local.patch(f"/v1/memory/{memory_id}", json={"content": "  先例子后原理 "})
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["content"], edited.json()["pinned"]) == ("先例子后原理", True)
+    unpinned = await api_local.patch(f"/v1/memory/{memory_id}", json={"pinned": False})
+    assert unpinned.json()["pinned"] is False
+    listed = (await api_local.get("/v1/memory")).json()["items"]
+    assert [(m["id"], m["content"]) for m in listed] == [(memory_id, "先例子后原理")]
+
+
+@pytest.mark.parametrize(
+    "body", [{"content": "   "}, {"content": "x" * 2001}, {}, {"pinned": None, "content": None}]
+)
+async def test_a_memory_needs_text_or_a_pin(
+    api_local: httpx.AsyncClient, body: dict[str, object]
+) -> None:
+    created = await api_local.post("/v1/memory", json={"content": "kept"})
+    response = await api_local.patch(f"/v1/memory/{created.json()['id']}", json=body)
+    assert response.status_code == 422
+    assert (await api_local.post("/v1/memory", json={"content": "   "})).status_code == 422
+
+
+async def test_editing_an_unknown_memory_is_404(api_local: httpx.AsyncClient) -> None:
+    response = await api_local.patch(f"/v1/memory/{UNKNOWN}", json={"content": "x"})
+    assert response.status_code == 404
+
+
+class StewardWithoutEditing:
+    """A StewardClient that cannot write memories (like llm-steward): only the Protocol."""
+
+    def __init__(self, inner: FakeSteward) -> None:
+        self._inner = inner
+
+    def __getattribute__(self, name: str) -> object:
+        if name.startswith("__") or name == "_inner":  # its own class, so isinstance sees this one
+            return object.__getattribute__(self, name)
+        if name in ("add_memory", "update_memory"):
+            raise AttributeError(name)
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+
+async def test_editing_is_not_supported_without_an_editor(
+    migrated_url: str, steward: FakeSteward
+) -> None:
+    sealed = StewardWithoutEditing(steward)
+    async with client_for(migrated_url, FakeLLM(), token=API_TOKEN, steward=sealed) as api:  # type: ignore[arg-type]
+        added = await api.post("/v1/memory", json={"content": "x"})
+        assert (added.status_code, added.json()["title"]) == (404, "not_supported")
+        edited = await api.patch(f"/v1/memory/{M1}", json={"content": "x"})
+        assert (edited.status_code, edited.json()["title"]) == (404, "not_supported")
+        pinned = await api.patch(f"/v1/memory/{M1}", json={"pinned": True})
+        assert pinned.status_code == 200 and pinned.json()["pinned"] is True

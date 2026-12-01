@@ -6,16 +6,16 @@ afterEach(async () => {
   await i18n.changeLanguage('en') // the suite reads English (test/setup.ts)
 })
 
-// Chinese is the default whatever the browser says (owner 2026-11-13); English only by choice.
-test('an English browser with nothing stored gets Chinese', () => {
-  vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
-  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US'])
-  expect(storedLanguage()).toBe('zh')
+// English is the default whatever the browser says (owner 2026-12-01); Chinese only by choice.
+test('a Chinese browser with nothing stored gets English', () => {
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN')
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN'])
+  expect(storedLanguage()).toBe('en')
 })
 
 test('the value the old detector cached on its own is ignored', () => {
-  localStorage.setItem('banyan.lang', 'en')
-  expect(storedLanguage()).toBe('zh')
+  localStorage.setItem('banyan.lang', 'zh')
+  expect(storedLanguage()).toBe('en')
 })
 
 test('choosing English switches and remembers it', async () => {

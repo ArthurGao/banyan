@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type SyntheticEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/endpoints'
-import { ApiError, TOKEN_CLEARED, getToken, setToken } from '@/api/http'
+import { ApiError, TOKEN_CLEARED, adoptLinkToken, getToken, setToken } from '@/api/http'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,7 +12,10 @@ import { Label } from '@/components/ui/label'
 export function TokenGate({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [hasToken, setHasToken] = useState(() => getToken() !== null)
+  const [hasToken, setHasToken] = useState(() => {
+    adoptLinkToken()
+    return getToken() !== null
+  })
   const [refused, setRefused] = useState(false)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)

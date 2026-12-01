@@ -24,7 +24,7 @@ from lite_aicli.upstreams.config import parse
 from lite_aicli.upstreams.layer import Upstreams
 from pydantic import BaseModel
 from pydantic_ai import models
-from sqlalchemy import select, text
+from sqlalchemy import select
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -235,7 +235,7 @@ async def test_jobs_paused_while_offline_are_due_once_the_connector_connects(
 ) -> None:
     # As a notes update paused by an offline connector leaves it (test_connector_pause.py).
     async with db() as s:
-        later = text("now() + interval '30 minutes'")
+        later = datetime.now(UTC) + timedelta(minutes=30)
         s.add(Job(kind=JobKind.NOTES_UPDATE, idempotency_key="paused", payload={},
                   last_error=OFFLINE_REASON, run_after=later))  # fmt: skip
         await s.commit()

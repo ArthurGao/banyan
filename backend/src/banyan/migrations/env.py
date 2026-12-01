@@ -1,4 +1,4 @@
-"""Alembic environment (async, PostgreSQL only).
+"""Alembic environment (async; PostgreSQL, and SQLite for revisions after the SQLite baseline).
 
 `banyan migrate` and the tests pass `database_url` and `schema` through `config.attributes`; plain
 `uv run alembic ...` falls back to `Settings`. The schema is created first in its own transaction;
@@ -35,10 +35,13 @@ def _not_the_version_table(name: str | None, type_: str, parent_names: object) -
 
 
 def _run(connection: Connection, schema: str) -> None:
+    sqlite = connection.dialect.name == "sqlite"
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        version_table_schema=schema,
+        # SQLite has no schemas, and ALTER TABLE only through batch mode (copy and move).
+        version_table_schema=None if sqlite else schema,
+        render_as_batch=sqlite,
         include_name=_not_the_version_table,
     )
     with context.begin_transaction():

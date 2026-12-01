@@ -50,14 +50,21 @@ process); roles can run on the owner's subscription through `liteaicli connect`;
 connector is offline spends no attempt and resumes when it reconnects. Accepted on the owner's machine; the VM
 deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
 
+**Client edition in progress (design §12 C0–C4, §14; owner 2026-12-01)**: a zip people download, unzip and run, on
+SQLite, a local Markdown knowledge base and the CLIs they are signed in to. C0 (spike) and C1 (the backend on SQLite as
+well as PostgreSQL), C2 (the local Markdown knowledge base behind `BANYAN_KNOWLEDGE_DIR`) and C3 (`banyan start`)
+and C4 (the zip, `packaging/`; CI on four runners after the first push) are done; tests pick the dialect from
+`BANYAN_TEST_DATABASE_URL`. Open: lite-aicli's Windows driver and its Codex / Gemini drivers.
+
 ## Non-negotiable rules
 
-1. **Knowledge and memory go through steward only.** Banyan never imports `lite_rag`, `lite_mem` or `mem0`,
-   never calls lite-rag's or lite-mem's HTTP API, and never writes vectors anywhere. The steward SDK is imported only
-   inside `banyan.steward`. All KB reads, KB writes (proposals), feedback,
-   episodes and memory candidates use the `StewardClient` (design §8).
+1. **Knowledge and memory go through the `StewardClient` Protocol only.** The server edition implements it with
+   llm-steward (`banyan.steward`); the client edition with the local Markdown knowledge base (`banyan.knowledge`,
+   design §14). Banyan never imports `lite_rag`, `lite_mem` or `mem0`, never calls lite-rag's or lite-mem's HTTP
+   API, and never writes vectors anywhere. The steward SDK is imported only inside `banyan.steward`. All KB reads,
+   KB writes (proposals), feedback, episodes and memory candidates use the `StewardClient` (design §8).
 2. **Two sources of truth, linked by id.** Banyan's DB owns the learning tree, branches, messages, notes,
-   usage and jobs. Steward owns governed knowledge and memory. Banyan stores steward ids
+   usage and jobs. Steward (server) or the knowledge folder of Markdown files (client) owns knowledge and memory. Banyan stores steward ids
    (`steward_collection_id`, `steward_retrieval_ids`, `cited_entry_ids`, `proposed_entry_ids`) and never copies steward's governance state.
 3. **The ask pipeline is deterministic code.** Routing (KB / LLM / web) is decided by code and judge roles,
    never by a free-running agent. Only the `answer.compose` step is an agent loop, with tools

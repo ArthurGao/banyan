@@ -21,6 +21,7 @@ test('an offline connector tells the learner to start liteaicli connect', async 
 
 test('a reached daily limit says so', () => {
   expect(failureText('aicli_over_limit', 'x')).toBe("The subscription's daily limit is reached: try again tomorrow.")
+  expect(failureText('aicli_busy', 'x')).toBe('The subscription is busy with other answers: try again in a moment.')
 })
 
 test('any other code keeps the server message', () => {

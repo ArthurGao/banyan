@@ -9,6 +9,11 @@ by [llm-steward](https://github.com/ArthurGao/llm-steward), retrieved by
 [lite-rag](https://github.com/ArthurGao/lite-rag)) and only goes to an LLM, with web search, when the
 KB is not enough. Claude, GPT, Gemini, DeepSeek and Kimi are all supported through one role layer.
 
+**Two editions.** The server edition is deployed (PostgreSQL, llm-steward). The client edition is a
+zip you download, unzip and run on your own computer, answering through the Claude Code you are signed
+in to, with a local Markdown knowledge base: see [docs/client.md](docs/client.md). It is built by
+[packaging/](packaging/README.md).
+
 ```
 backend/    FastAPI service: learning tree, ask pipeline, LLM role layer, steward client, notes, export
 frontend/   React + Vite PWA, responsive for phone, tablet and desktop

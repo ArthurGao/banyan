@@ -10,6 +10,7 @@ from banyan.api.schemas import (
     CandidateDecision,
     CandidateOut,
     CandidatePageOut,
+    MemoryCreate,
     MemoryOut,
     MemoryPageOut,
     MemoryPatch,
@@ -36,13 +37,27 @@ async def list_memories(
     )
 
 
-@router.patch("/memory/{memory_id}", responses=UNAVAILABLE)
-async def pin_memory(memory_id: uuid.UUID, body: MemoryPatch, steward: Steward) -> MemoryOut:
-    """`pinned`: always apply this memory (it is in every answer's context)."""
-    pinned = await steward.set_memory_pinned(
-        str(memory_id), body.pinned, idempotency_key=memory.key("pin")
+NOT_SUPPORTED: dict[int | str, dict[str, Any]] = {
+    404: {"description": "no such memory, or `not_supported`: no hand-written memories here"}
+}
+
+
+@router.post(
+    "/memory", status_code=status.HTTP_201_CREATED, responses={**UNAVAILABLE, **NOT_SUPPORTED}
+)
+async def add_memory(body: MemoryCreate, steward: Steward, user: User) -> MemoryOut:
+    """A memory written by the learner (client edition, spec D5)."""
+    added = await memory.editor(steward).add_memory(
+        user, body.content, pinned=body.pinned, idempotency_key=memory.key("add")
     )
-    return MemoryOut.model_validate(pinned)
+    return MemoryOut.model_validate(added)
+
+
+@router.patch("/memory/{memory_id}", responses={**UNAVAILABLE, **NOT_SUPPORTED})
+async def change_memory(memory_id: uuid.UUID, body: MemoryPatch, steward: Steward) -> MemoryOut:
+    """`pinned`: always apply this memory (it is in every answer's context); `content`: new text."""
+    changed = await memory.change(steward, memory_id, content=body.content, pinned=body.pinned)
+    return MemoryOut.model_validate(changed)
 
 
 @router.delete("/memory/{memory_id}", status_code=status.HTTP_204_NO_CONTENT, responses=UNAVAILABLE)

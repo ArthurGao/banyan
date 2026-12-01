@@ -1,7 +1,7 @@
 // The memory page (design §8.5): what steward learned about the learner (pin, delete) and the KB
 // cards waiting for a decision. These calls go to steward synchronously; 503 means it is down.
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Pin, Trash2 } from 'lucide-react'
+import { Pencil, Pin, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -12,9 +12,10 @@ import { Markdown } from '@/components/Markdown'
 import { QueryError } from '@/components/QueryState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import i18n from '@/i18n'
 import { isStatus, toastError } from '@/lib/errors'
-import { keys, useCandidates } from '@/lib/queries'
+import { keys, useCandidates, useMeta } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 const unavailable = (e: Error | null) => isStatus(e, 503)
@@ -33,6 +34,8 @@ export function MemoryPage() {
     getNextPageParam: (page) => page.next_cursor,
   })
   const candidates = useCandidates()
+  // Hand-written memories: only where the knowledge backend keeps them (client edition, §14).
+  const editing = useMeta().data?.memory_editing === true
   const down = unavailable(memories.error) || unavailable(candidates.error)
   return (
     <div className="mx-auto max-w-3xl p-4 md:p-8">
@@ -51,10 +54,11 @@ export function MemoryPage() {
 
       <section aria-label={t('memory.title')}>
         <h2 className="mb-3 font-serif text-lg font-medium">{t('memory.title')}</h2>
+        {editing && <NewMemory />}
         {memories.error && !down && <QueryError error={memories.error} onRetry={() => void memories.refetch()} />}
         {memories.data?.pages[0]?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('memory.empty')}</p>}
         <ul className="divide-y border-y empty:hidden">
-          {memories.data?.pages.flatMap((p) => p.items).map((m) => <MemoryRow key={m.id} memory={m} />)}
+          {memories.data?.pages.flatMap((p) => p.items).map((m) => <MemoryRow key={m.id} memory={m} editable={editing} />)}
         </ul>
         {memories.hasNextPage && (
           <Button variant="outline" className="mt-4" onClick={() => void memories.fetchNextPage()} disabled={memories.isFetchingNextPage}>
@@ -66,13 +70,65 @@ export function MemoryPage() {
   )
 }
 
-function MemoryRow({ memory }: { memory: MemoryOut }) {
+function NewMemory() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [text, setText] = useState('')
+  const add = useMutation({
+    mutationFn: () => api.addMemory(text.trim()),
+    onSuccess: () => {
+      setText('')
+      void queryClient.invalidateQueries({ queryKey: keys.memories })
+    },
+    onError: fail,
+  })
+  return (
+    <form
+      className="mb-4 flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        add.mutate()
+      }}
+    >
+      <Textarea aria-label={t('memory.newLabel')} placeholder={t('memory.newLabel')} value={text} onChange={(e) => { setText(e.target.value) }} rows={2} />
+      <Button type="submit" className="self-start" disabled={!text.trim() || add.isPending}>
+        {t('memory.add')}
+      </Button>
+    </form>
+  )
+}
+
+function MemoryRow({ memory, editable }: { memory: MemoryOut; editable: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: keys.memories })
-  const pin = useMutation({ mutationFn: () => api.pinMemory(memory.id, !memory.pinned), onSuccess: refresh, onError: fail })
+  const pin = useMutation({ mutationFn: () => api.updateMemory(memory.id, { pinned: !memory.pinned }), onSuccess: refresh, onError: fail })
   const remove = useMutation({ mutationFn: () => api.deleteMemory(memory.id), onSuccess: refresh, onError: fail })
+  const save = useMutation({
+    mutationFn: (content: string) => api.updateMemory(memory.id, { content }),
+    onSuccess: () => {
+      setDraft(null)
+      void refresh()
+    },
+    onError: fail,
+  })
+  if (draft !== null) {
+    return (
+      <li className="flex flex-col gap-2 py-3" data-memory={memory.id}>
+        <Textarea aria-label={t('memory.editLabel')} value={draft} onChange={(e) => { setDraft(e.target.value) }} rows={2} />
+        <div className="flex gap-2">
+          <Button onClick={() => { save.mutate(draft.trim()) }} disabled={!draft.trim() || save.isPending}>
+            {t('app.save')}
+          </Button>
+          <Button variant="outline" onClick={() => { setDraft(null) }}>
+            {t('app.cancel')}
+          </Button>
+        </div>
+      </li>
+    )
+  }
   return (
     <li className="flex items-start gap-2 py-3" data-memory={memory.id}>
       <div className="min-w-0 flex-1">
@@ -94,6 +150,19 @@ function MemoryRow({ memory }: { memory: MemoryOut }) {
       >
         <Pin aria-hidden className={cn(memory.pinned && 'fill-current')} />
       </Button>
+      {editable && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t('app.edit')}
+          title={t('app.edit')}
+          onClick={() => {
+            setDraft(memory.content)
+          }}
+        >
+          <Pencil aria-hidden />
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="icon"

@@ -24,6 +24,8 @@ log = logging.getLogger("banyan.worker")
 OFFLINE_REASON = "paused: the subscription connector is offline"
 OVER_LIMIT_REASON = "paused: the subscription's daily limit is reached"
 OFFLINE_RETRY_S = 6 * 3600.0
+BUSY_REASON = "paused: the subscription is busy with other calls"
+BUSY_RETRY_S = 30.0  # lite-aicli's slots free up as soon as the calls in them end
 # The daily limit resets at the connector's local midnight, which the server cannot see: its own
 # local midnight, at most this far away.
 OVER_LIMIT_MAX_S = 6 * 3600.0
@@ -45,6 +47,7 @@ class Policy:
 POLICIES: dict[Unavailable, Policy] = {
     "connector_offline": Policy(OFFLINE_REASON, lambda now: OFFLINE_RETRY_S),
     "over_limit": Policy(OVER_LIMIT_REASON, _until_midnight_s),
+    "busy": Policy(BUSY_REASON, lambda now: BUSY_RETRY_S),
 }
 
 

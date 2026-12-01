@@ -29,6 +29,15 @@ export function setToken(token: string | null): void {
   if (!token) window.dispatchEvent(new Event(TOKEN_CLEARED))
 }
 
+/** `banyan start` opens the app at `#token=…` (client edition, design §14): sign in with it and take
+ * it out of the address bar at once, so it is not left in the page's URL. */
+export function adoptLinkToken(): void {
+  const token = /^#token=([^&]+)$/.exec(window.location.hash)?.[1]
+  if (!token) return
+  setToken(decodeURIComponent(token))
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

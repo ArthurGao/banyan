@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from banyan.ids import uuid7
@@ -20,6 +20,7 @@ async def enqueue(
 ) -> None:
     """Adds the job unless its idempotency key exists or a job with its dedupe key is already
     waiting: a duplicate is merged away, never an error that rolls back the caller."""
+    insert = sqlite.insert if s.get_bind().dialect.name == "sqlite" else postgresql.insert
     await s.execute(
         insert(Job)
         .values(

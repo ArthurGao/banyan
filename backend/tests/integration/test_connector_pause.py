@@ -13,13 +13,16 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 
+from banyan.jobs.queue import PARKED
 from banyan.jobs.runner import Activity
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.models import Branch, Job, JobKind, JobStatus, Message, MessageStatus, UsageLog
 from banyan.worker.connector import (
+    BUSY_REASON,
+    BUSY_RETRY_S,
     OFFLINE_REASON,
     OFFLINE_RETRY_S,
     OVER_LIMIT_REASON,
@@ -57,7 +60,7 @@ def seconds_until(when: datetime) -> float:
 async def make_due(db: Sessions, job_id: uuid.UUID, **values: Any) -> None:
     async with db() as s:
         await s.execute(
-            update(Job).where(Job.id == job_id).values(run_after=text("now()"), **values)
+            update(Job).where(Job.id == job_id).values(run_after=datetime.now(UTC), **values)
         )
         await s.commit()
 
@@ -102,7 +105,7 @@ async def test_the_connector_coming_back_makes_the_paused_jobs_due_and_they_fini
     assert await run_next(c, [JobKind.NOTES_UPDATE.value]) == "pending"
     async with db() as s:  # another job waiting for another reason stays where it is
         other = Job(kind=JobKind.COLLECTION_ENSURE, idempotency_key="other", payload={},
-                    last_error="the run is not running", run_after=text("'infinity'"))  # fmt: skip
+                    last_error="the run is not running", run_after=PARKED)  # fmt: skip
         s.add(other)
         await s.commit()
     assert await run_next(c, [JobKind.NOTES_UPDATE.value]) is None  # paused, not due
@@ -303,3 +306,16 @@ def test_a_daily_limit_waits_for_local_midnight_at_most_six_hours() -> None:
     assert retry_after_s("over_limit", late) == 3600
     assert retry_after_s("over_limit", early) == 6 * 3600
     assert retry_after_s("connector_offline", late) == OFFLINE_RETRY_S
+
+
+async def test_a_busy_subscription_pauses_a_job_briefly(
+    api: httpx.AsyncClient, fake_llm: FakeLLM, db: Sessions, migrated_url: str
+) -> None:
+    # lite-aicli's slots are all taken (429 liteaicli_busy): wait a little, spend no attempt.
+    await explained_node(api, fake_llm, "Services give pods a stable IP.")
+    writer = FakeLLM({Role.NOTES_UPDATE: [facade_refusal("liteaicli_busy", 429)]})
+    c = worker_ctx(db, migrated_url, writer)
+    assert await run_next(c, [JobKind.NOTES_UPDATE.value]) == "pending"
+    job = await the_job(db, JobKind.NOTES_UPDATE)
+    assert (job.attempts, job.last_error) == (0, BUSY_REASON)
+    assert 0 < seconds_until(job.run_after) <= BUSY_RETRY_S == 30

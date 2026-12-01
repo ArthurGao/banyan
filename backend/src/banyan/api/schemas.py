@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from banyan.models import (
     BranchKind,
@@ -34,7 +34,7 @@ class TopicCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     goal: str | None = Field(default=None, max_length=2000)
     level: Level = Level.BEGINNER
-    language: Language = Language.ZH
+    language: Language = Language.EN  # owner 2026-12-01
     instructions: str | None = Field(default=None, max_length=10_000)
 
 
@@ -274,8 +274,26 @@ class MemoryPageOut(BaseModel):
     next_cursor: str | None
 
 
+MemoryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class MemoryCreate(BaseModel):
+    content: MemoryText
+    pinned: bool = False
+
+
 class MemoryPatch(BaseModel):
-    pinned: bool
+    """`pinned`: always apply this memory. `content`: new text (where the backend takes memories
+    written by hand; 404 `not_supported` otherwise). At least one of the two."""
+
+    pinned: bool | None = None
+    content: MemoryText | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.pinned is None and self.content is None:
+            raise ValueError("give pinned, content or both")
+        return self
 
 
 class CandidateOut(BaseModel):
@@ -337,3 +355,9 @@ class QuickAskIn(AskBody):
         if (self.node_id is None) == (self.new_node is None):
             raise ValueError("give exactly one of node_id and new_node")
         return self
+
+
+class MetaOut(BaseModel):
+    edition: Literal["server", "client"]
+    memory_editing: bool = Field(description="Memories can be written and edited by hand")
+    web_search: bool = Field(description="A search provider is configured")

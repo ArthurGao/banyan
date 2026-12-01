@@ -8,7 +8,7 @@ from sqlalchemy import update
 
 from banyan.models import Job, JobKind, JobStatus, Message, MessageRole, MessageStatus, Topic
 from banyan.steward import FakeSteward, StewardRejected, collection_name
-from banyan.worker.sweep import sweep_stale_streams
+from banyan.worker.sweep import INTERRUPTED, sweep_stale_streams
 from tests.conftest import Sessions, create_node, create_topic, rows, run_next, worker_ctx
 
 
@@ -69,6 +69,21 @@ async def test_without_steward_collection_jobs_wait(
     assert await run_next(worker_ctx(db, migrated_url, steward=None)) is None
 
 
+async def test_the_sweeper_appends_to_the_path_so_far(api: httpx.AsyncClient, db: Sessions) -> None:
+    topic = await create_topic(api)
+    node = await create_node(api, topic["id"], "A")
+    branch = (await api.post(f"/v1/nodes/{node['id']}/branches", json={"title": "Q"})).json()
+    async with db() as s:
+        stale = Message(branch_id=uuid.UUID(branch["id"]), role=MessageRole.ASSISTANT,
+                        status=MessageStatus.STREAMING, path=[{"step": "retrieve"}],
+                        updated_at=datetime.now(UTC) - timedelta(hours=1))  # fmt: skip
+        s.add(stale)
+        await s.commit()
+    assert await sweep_stale_streams(db, older_than_s=600) == 1
+    (swept,) = await rows(db, Message)
+    assert swept.path == [{"step": "retrieve"}, INTERRUPTED]
+
+
 async def test_the_sweeper_fails_only_stale_streaming_answers(
     api: httpx.AsyncClient, db: Sessions
 ) -> None:
@@ -90,6 +105,7 @@ async def test_the_sweeper_fails_only_stale_streaming_answers(
         await s.commit()
 
     assert await sweep_stale_streams(db, older_than_s=600) == 1
+    assert await sweep_stale_streams(db, older_than_s=600) == 0  # a failed answer stays failed
     by_id = {m.id: m for m in await rows(db, Message)}
     assert by_id[stale.id].status == MessageStatus.FAILED
     assert by_id[stale.id].path[-1]["step"] == "interrupted"

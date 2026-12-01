@@ -6,22 +6,20 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    ARRAY,
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
     Text,
     Uuid,
+    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from banyan.models.base import Base, enum_column
+from banyan.models.base import Base, enum_column, utcnow
 from banyan.models.enums import (
     BranchKind,
     ErrorKind,
@@ -41,8 +39,16 @@ from banyan.models.enums import (
     Source,
     TopicStatus,
 )
+from banyan.models.types import Json, StrList, UtcDateTime, UuidList
 
 MAX_DEPTH = 2  # nodes are at most three levels: depth 0..2
+
+
+def partial_index(name: str, *columns: str, where: str, unique: bool = False) -> Index:
+    """An index over the rows matching `where`, on PostgreSQL and SQLite alike: a SQLite index
+    without its condition would be a full one (and a unique one would refuse valid rows)."""
+    condition = text(where)
+    return Index(name, *columns, unique=unique, postgresql_where=condition, sqlite_where=condition)
 
 
 class Topic(Base):
@@ -52,7 +58,7 @@ class Topic(Base):
     goal: Mapped[str | None] = mapped_column(Text)
     level: Mapped[Level] = mapped_column(enum_column(Level, "topic_level"), default=Level.BEGINNER)
     language: Mapped[Language] = mapped_column(
-        enum_column(Language, "topic_language"), default=Language.ZH
+        enum_column(Language, "topic_language"), default=Language.EN
     )
     instructions: Mapped[str | None] = mapped_column(Text)
     steward_collection_id: Mapped[str | None] = mapped_column(String(64))
@@ -65,7 +71,7 @@ class Topic(Base):
     explain_mode: Mapped[ExplainMode] = mapped_column(
         enum_column(ExplainMode, "explain_mode"), default=ExplainMode.MANUAL
     )
-    research_sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    research_sources: Mapped[list[dict[str, Any]]] = mapped_column(Json, default=list)
 
 
 class Node(Base):
@@ -95,18 +101,18 @@ class Branch(Base):
     __tablename__ = "branches"
     __table_args__ = (
         # At most one main branch (the explanation) per node (design §4).
-        Index(
+        partial_index(
             "uq_branches_one_main_per_node",
             "node_id",
             unique=True,
-            postgresql_where=text("kind = 'main'"),
+            where="kind = 'main'",
         ),
     )
 
     node_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("nodes.id", ondelete="CASCADE"))
     kind: Mapped[BranchKind] = mapped_column(enum_column(BranchKind, "branch_kind"))
     title: Mapped[str] = mapped_column(String(300))
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # A long branch's early turns, compressed (design §5.3), up to and including summary_through.
     summary_md: Mapped[str | None] = mapped_column(Text)
     summary_through: Mapped[uuid.UUID | None] = mapped_column(
@@ -122,15 +128,19 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         # One answer streams per branch at a time; a second POST is a 409 (design §9).
-        Index(
+        partial_index(
             "uq_messages_one_streaming_per_branch",
             "branch_id",
             unique=True,
-            postgresql_where=text("status = 'streaming'"),
+            where="status = 'streaming'",
         ),
         Index("ix_messages_branch_created", "branch_id", "created_at"),
         # Only web answers expire; retrieval asks which have (design §8.2).
-        Index("ix_messages_valid_to", "valid_to", postgresql_where=text("valid_to IS NOT NULL")),
+        partial_index(
+            "ix_messages_valid_to",
+            "valid_to",
+            where="valid_to IS NOT NULL",
+        ),
     )
 
     branch_id: Mapped[uuid.UUID] = mapped_column(
@@ -140,15 +150,15 @@ class Message(Base):
     status: Mapped[MessageStatus] = mapped_column(enum_column(MessageStatus, "message_status"))
     content_md: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[Source | None] = mapped_column(enum_column(Source, "message_source"))
-    path: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    path: Mapped[list[dict[str, Any]]] = mapped_column(Json, default=list)
     provenance: Mapped[str | None] = mapped_column(Text)
-    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
-    steward_retrieval_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
-    cited_entry_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
-    proposed_entry_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(Json, default=list)
+    steward_retrieval_ids: Mapped[list[str]] = mapped_column(StrList, default=list)
+    cited_entry_ids: Mapped[list[str]] = mapped_column(StrList, default=list)
+    proposed_entry_ids: Mapped[list[str]] = mapped_column(StrList, default=list)
     # A web answer's knowledge expires (design §8.2); its proposed entries are then left out of
     # retrieval and deprecated, because steward's EntryCreate cannot hold valid_to yet.
-    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_to: Mapped[datetime | None] = mapped_column(UtcDateTime)
     feedback: Mapped[Feedback] = mapped_column(
         enum_column(Feedback, "message_feedback"), default=Feedback.NONE
     )
@@ -167,9 +177,9 @@ class NodeNotes(Base):
     node_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("nodes.id", ondelete="CASCADE"), unique=True
     )
-    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    content: Mapped[dict[str, Any]] = mapped_column(Json)
     version: Mapped[int] = mapped_column(Integer)
-    incorporated: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    incorporated: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
 
 
 class Export(Base):
@@ -178,7 +188,7 @@ class Export(Base):
     __tablename__ = "exports"
 
     topic_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("topics.id", ondelete="CASCADE"))
-    notes_versions: Mapped[dict[str, int]] = mapped_column(JSONB)
+    notes_versions: Mapped[dict[str, int]] = mapped_column(Json)
     status: Mapped[ExportStatus] = mapped_column(enum_column(ExportStatus, "export_status"))
     error: Mapped[str | None] = mapped_column(Text)
     html: Mapped[str | None] = mapped_column(Text)
@@ -191,10 +201,10 @@ class UsageLog(Base):
     __table_args__ = (
         Index("ix_usage_log_topic_created", "topic_id", "created_at"),
         # A run's tokens are summed before each of its nodes and on every progress read.
-        Index(
+        partial_index(
             "ix_usage_log_generation_run",
             "generation_run_id",
-            postgresql_where=text("generation_run_id IS NOT NULL"),
+            where="generation_run_id IS NOT NULL",
         ),
     )
 
@@ -229,11 +239,11 @@ class GenerationRun(Base):
     __tablename__ = "generation_runs"
     __table_args__ = (
         # One unfinished run per topic (design §9: a second one is a 409).
-        Index(
+        partial_index(
             "uq_generation_runs_one_active_per_topic",
             "topic_id",
             unique=True,
-            postgresql_where=text("status IN ('running', 'paused', 'budget_exhausted')"),
+            where="status IN ('running', 'paused', 'budget_exhausted')",
         ),
         # The topic's latest run, finished or not (GET /topics/{id} latest_run_id).
         Index("ix_generation_runs_topic_created", "topic_id", "created_at"),
@@ -243,9 +253,9 @@ class GenerationRun(Base):
     status: Mapped[RunStatus] = mapped_column(
         enum_column(RunStatus, "run_status"), default=RunStatus.RUNNING
     )
-    node_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    node_ids: Mapped[list[uuid.UUID]] = mapped_column(UuidList)
     token_budget: Mapped[int] = mapped_column(Integer)
-    estimate: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    estimate: Mapped[dict[str, Any]] = mapped_column(Json)
 
 
 class Job(Base):
@@ -255,25 +265,25 @@ class Job(Base):
     __table_args__ = (
         Index("ix_jobs_claim", "status", "run_after"),
         # Only one pending job per dedupe key (notes_update per node, design §4).
-        Index(
+        partial_index(
             "uq_jobs_pending_dedupe",
             "dedupe_key",
             unique=True,
-            postgresql_where=text("status = 'pending' AND dedupe_key IS NOT NULL"),
+            where="status = 'pending' AND dedupe_key IS NOT NULL",
         ),
     )
 
     kind: Mapped[JobKind] = mapped_column(enum_column(JobKind, "job_kind"))
-    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    payload: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
     status: Mapped[JobStatus] = mapped_column(
         enum_column(JobStatus, "job_status"), default=JobStatus.PENDING
     )
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     run_after: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=text("now()")
+        UtcDateTime, server_default=func.now(), default=utcnow
     )
     last_error: Mapped[str | None] = mapped_column(Text)
-    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     locked_by: Mapped[str | None] = mapped_column(String(200))
     dedupe_key: Mapped[str | None] = mapped_column(String(200))

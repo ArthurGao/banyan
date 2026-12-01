@@ -30,7 +30,9 @@ dependencies = [
     "trafilatura>=2.3.1",
     # The lite-aicli hub (design §7.1): roles on the owner's subscription through `liteaicli connect`.
     # Imported only by banyan.main and banyan.api.aicli; pinned to the release wheel.
-    "lite-aicli[hub]",
+    "lite-aicli[hub,claude,serve]",
+    "aiosqlite>=0.20",
+    "platformdirs>=4",
 ]
 
 [project.scripts]
@@ -52,6 +54,9 @@ dev = [
 contract = [
     "llm-steward[native]",
     "llm-steward-client[embedded]",
+]
+packaging = [
+    "pyinstaller>=6",
 ]
 
 [build-system]
@@ -110,6 +115,8 @@ layers = [
     "banyan.api | banyan.worker",
     "banyan.services",
     "banyan.pipeline | banyan.export",
+    # The client edition's implementation of the StewardClient Protocol (design §14).
+    "banyan.knowledge",
     "banyan.llm | banyan.tools | banyan.steward",
     "banyan.models",
     "banyan.storage",
@@ -125,6 +132,7 @@ source_modules = [
     "banyan.llm",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -142,6 +150,7 @@ source_modules = [
     "banyan.export",
     "banyan.llm",
     "banyan.tools",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -161,6 +170,7 @@ source_modules = [
     "banyan.export",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
     "banyan.storage",
     "banyan.jobs",
@@ -182,17 +192,18 @@ forbidden_modules = [
     "banyan.llm",
     "banyan.tools",
     "banyan.steward",
+    "banyan.knowledge",
     "banyan.models",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Knowledge and memory engines are reached only through steward (AGENTS.md rule 1)"
+name = "No knowledge or memory engine inside Banyan: steward or the local Markdown store (AGENTS.md rule 1)"
 type = "forbidden"
 source_modules = ["banyan"]
 forbidden_modules = ["lite_rag", "lite_mem", "mem0", "llm_steward"]
 
 [[tool.importlinter.contracts]]
-name = "Only banyan.main and banyan.api.aicli know lite-aicli (design §7.1): the rest reaches it over HTTP"
+name = "Only banyan.main, banyan.api.aicli and banyan.client know lite-aicli (design §7.1, §14): the rest reaches it over HTTP"
 type = "forbidden"
 source_modules = [
     "banyan.api.v1",

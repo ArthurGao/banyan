@@ -4,17 +4,28 @@ The table needs: id, kind, payload, idempotency_key, status (pending|running|don
 attempts, run_after, last_error, locked_at, locked_by, created_at, updated_at.
 """
 
+import asyncio
 import uuid
+import weakref
 from collections.abc import Collection, Mapping
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Table, and_, exists, func, or_, select, text, update
+from sqlalchemy import Table, and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from banyan.storage.clock import utcnow as now
 
 MAX_ERROR_CHARS = 2000
 CAP_LOCK = "banyan.jobs.cap"
+# A paused or over-budget run parks its jobs here (design §4). A fixed far-future time instead of
+# PostgreSQL's 'infinity', so the same value works on SQLite.
+PARKED = datetime(9999, 12, 31, tzinfo=UTC)
+# SQLite (client edition, one process): the in-process stand-in for the advisory lock, one per
+# session factory so it never outlives the event loop that uses it.
+_SQLITE_CAP_LOCKS: weakref.WeakKeyDictionary[object, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
 class Permanent(Exception):
@@ -65,27 +76,41 @@ class JobQueue:
         self.retry_window = timedelta(seconds=retry_window_s)
         self.base_backoff_s = base_backoff_s
         self.max_backoff_s = max_backoff_s
+        # The lock for caps depends on the dialect, so the factory must be bound to an engine.
+        self._sqlite = sessions.kw["bind"].dialect.name == "sqlite"
+
+    def _sqlite_cap_lock(self) -> asyncio.Lock:
+        lock = _SQLITE_CAP_LOCKS.get(self._sessions)
+        if lock is None:
+            lock = _SQLITE_CAP_LOCKS[self._sessions] = asyncio.Lock()
+        return lock
 
     async def next_due_s(self, kinds: Collection[str]) -> float | None:
         """Seconds until a job of `kinds` can be claimed (0 when one already can): the earliest
         pending `run_after`, or when a running job's lease expires. None when nothing waits,
-        parked jobs (`run_after = infinity`) included."""
+        parked jobs (`run_after = PARKED`) included."""
         t = self._t
-        due = func.least(
+        of_kinds = t.c.kind.in_(sorted(kinds))
+        pending = (
             select(func.min(t.c.run_after))
-            .where(
-                t.c.kind.in_(sorted(kinds)),
-                t.c.status == "pending",
-                t.c.run_after != text("'infinity'"),
-            )
-            .scalar_subquery(),
-            select(func.min(t.c.locked_at + self.lease))
-            .where(t.c.kind.in_(sorted(kinds)), t.c.status == "running")
-            .scalar_subquery(),
+            .where(of_kinds, t.c.status == "pending", t.c.run_after < PARKED)
+            .scalar_subquery()
+        )
+        leased = (
+            select(func.min(t.c.locked_at))
+            .where(of_kinds, t.c.status == "running")
+            .scalar_subquery()
         )
         async with self._sessions() as s:
-            wait = await s.scalar(select(func.extract("epoch", due - func.now())))
-        return None if wait is None else max(float(wait), 0.0)
+            row = (await s.execute(select(pending, leased))).one()
+        pending_at: datetime | None = row[0]
+        leased_at: datetime | None = row[1]
+        due: list[datetime] = [pending_at] if pending_at is not None else []
+        if leased_at is not None:
+            due.append(leased_at + self.lease)
+        if not due:
+            return None
+        return max((min(due) - now()).total_seconds(), 0.0)
 
     async def claim(
         self, kinds: Collection[str], caps: Mapping[str, int] | None = None
@@ -94,14 +119,19 @@ class JobQueue:
         already running `caps[kind]` jobs, and a job whose dedupe key has another job running
         (one at a time per key, e.g. one notes update per node)."""
         t = self._t
-        live = t.c.locked_at >= func.now() - self.lease
+        at = now()
+        live = t.c.locked_at >= at - self.lease
         other = t.alias("other")
         token = f"{self.worker_id}#{uuid.uuid4().hex[:12]}"
-        async with self._sessions() as s:
+        async with AsyncExitStack() as stack:
+            s = await stack.enter_async_context(self._sessions())
             if caps and set(kinds) & set(caps):
                 # Counting and claiming happen under one lock, or two claims could both see room
                 # under a cap and both take a job. Held until this transaction ends.
-                await s.execute(select(func.pg_advisory_xact_lock(func.hashtext(CAP_LOCK))))
+                if self._sqlite:
+                    await stack.enter_async_context(self._sqlite_cap_lock())
+                else:
+                    await s.execute(select(func.pg_advisory_xact_lock(func.hashtext(CAP_LOCK))))
             allowed = set(kinds) - await self._at_cap(s, caps or {}, live)
             if not allowed:
                 return None
@@ -111,14 +141,14 @@ class JobQueue:
                     .where(
                         t.c.kind.in_(sorted(allowed)),
                         or_(
-                            and_(t.c.status == "pending", t.c.run_after <= func.now()),
+                            and_(t.c.status == "pending", t.c.run_after <= at),
                             and_(t.c.status == "running", ~live),
                         ),
                         ~exists().where(
                             other.c.dedupe_key == t.c.dedupe_key,
                             other.c.id != t.c.id,
                             other.c.status == "running",
-                            other.c.locked_at >= func.now() - self.lease,
+                            other.c.locked_at >= at - self.lease,
                         ),
                     )
                     .order_by(t.c.run_after, t.c.created_at)
@@ -135,10 +165,10 @@ class JobQueue:
                 .where(t.c.id == row.id, t.c.status == row.status, t.c.attempts == row.attempts)
                 .values(
                     status="running",
-                    locked_at=func.now(),
+                    locked_at=at,
                     locked_by=token,
                     attempts=row.attempts + 1,
-                    updated_at=func.now(),
+                    updated_at=at,
                 )
             )
             await s.commit()
@@ -151,32 +181,32 @@ class JobQueue:
 
     async def heartbeat(self, job: Claimed) -> bool:
         """Extends the lease; False when another worker took the job over (lease expired)."""
-        return await self._update(job, locked_at=func.now(), updated_at=func.now())
+        at = now()
+        return await self._update(job, locked_at=at, updated_at=at)
 
     async def complete(self, job: Claimed) -> bool:
         return await self._update(
-            job, status="done", locked_at=None, locked_by=None, last_error=None,
-            updated_at=func.now(),
+            job, status="done", locked_at=None, locked_by=None, last_error=None, updated_at=now(),
         )  # fmt: skip
 
     async def retry_later(self, job: Claimed, exc: RetryLater) -> bool:
+        at = now()
         return await self._update(
             job, status="pending", attempts=job.attempts - 1, locked_at=None, locked_by=None,
-            run_after=func.now() + timedelta(seconds=exc.after_s),
-            last_error=str(exc)[:MAX_ERROR_CHARS], updated_at=func.now(),
+            run_after=at + timedelta(seconds=exc.after_s),
+            last_error=str(exc)[:MAX_ERROR_CHARS], updated_at=at,
         )  # fmt: skip
 
     async def due_now(self, reason: str) -> int:
         """Pending jobs that wait after a `RetryLater(reason)` become due now (what they waited
         for has happened). Returns how many."""
         t = self._t
+        at = now()
         async with self._sessions() as s:
             result = await s.execute(
                 update(t)
-                .where(
-                    t.c.status == "pending", t.c.last_error == reason, t.c.run_after > func.now()
-                )
-                .values(run_after=func.now(), updated_at=func.now())
+                .where(t.c.status == "pending", t.c.last_error == reason, t.c.run_after > at)
+                .values(run_after=at, updated_at=at)
             )
             await s.commit()
         return int(getattr(result, "rowcount", 0))
@@ -185,18 +215,16 @@ class JobQueue:
         """Back to `pending` with backoff, or `dead`: permanent, out of attempts, or a retry
         that would land outside the window. Returns the new status."""
         delay = timedelta(seconds=self.backoff_s(job.attempts))
-        async with self._sessions() as s:
-            now = await s.scalar(select(func.now()))  # the database clock, as for leases
-            assert isinstance(now, datetime)
+        at = now()
         dead = (
             isinstance(exc, Permanent)
             or job.attempts >= self.max_attempts
-            or now + delay > job.created_at + self.retry_window
+            or at + delay > job.created_at + self.retry_window
         )
         status = "dead" if dead else "pending"
         await self._update(
             job, status=status, locked_at=None, locked_by=None, last_error=error_text(exc),
-            run_after=func.now() if dead else func.now() + delay, updated_at=func.now(),
+            run_after=at if dead else at + delay, updated_at=at,
         )  # fmt: skip
         return status
 

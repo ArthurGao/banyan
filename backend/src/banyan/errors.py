@@ -30,6 +30,13 @@ class Unprocessable(BanyanError):
     code = "unprocessable"
 
 
+class NotSupported(BanyanError):
+    """The knowledge backend cannot do this (e.g. steward takes no hand-written memories)."""
+
+    status = 404
+    code = "not_supported"
+
+
 class StewardNotConfigured(BanyanError):
     status = 503
     code = "steward_not_configured"

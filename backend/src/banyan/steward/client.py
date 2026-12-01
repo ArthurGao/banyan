@@ -5,7 +5,7 @@ Episodes, memories and KB candidates (B5) follow design §8.2 and §8.5.
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 StewardHealth = Literal["ok", "degraded", "error"]
 ItemKind = Literal["memory", "entry", "document"]
@@ -91,6 +91,14 @@ class Page[T]:
     next_cursor: str | None
 
 
+def keyset_page[T: (Memory, Candidate)](items: list[T], cursor: str | None, limit: int) -> Page[T]:
+    """Keyset paging like steward's: the cursor is the last id of the previous page."""
+    start = next((n + 1 for n, item in enumerate(items) if item.id == cursor), 0) if cursor else 0
+    chunk = items[start : start + limit]
+    more = start + limit < len(items)
+    return Page(chunk, chunk[-1].id if more and chunk else None)
+
+
 def collection_name(topic_id: object) -> str:
     """A topic's steward collection (design §8.2). Retrieval matches collections by NAME and
     ignores ids without an error (B0 spike), so every caller uses this one rule."""
@@ -170,3 +178,17 @@ class StewardClient(StewardReader, Protocol):
         self, candidate_id: str, *, accept: bool, user_id: str, note: str | None = None,
         idempotency_key: str,
     ) -> None: ...  # fmt: skip
+
+
+@runtime_checkable
+class MemoryEditor(Protocol):
+    """Memories the learner writes by hand (client edition, spec D5): only a backend that stores
+    them itself offers this; steward does not (memories are its engine's extraction)."""
+
+    async def add_memory(
+        self, user_id: str, content: str, *, pinned: bool = False, idempotency_key: str
+    ) -> Memory: ...
+
+    async def update_memory(
+        self, memory_id: str, content: str, *, idempotency_key: str
+    ) -> Memory: ...

@@ -214,8 +214,11 @@ exports
   24 小时内结束**（steward 的 `Idempotency-Key` 只保留 24 小时，§8.4），所以退避上限与最大次数的乘积受此约束。
 - `idempotency_key` 由业务来源派生（如 `kb_propose:<message_id>`），不是随机值，重试复用同一个。
 - **任务运行时的细则（B2 实现，`banyan/jobs/`）**：每次领取生成一个 token 写进 `locked_by`，心跳、完成、失败都要匹配它，
-  丢了租约的处理器被取消、结果作废；有并发上限的种类在一个事务级 advisory lock 下"计数 + 领取"；同一 `dedupe_key` 同时只跑一个任务；
-  时间一律取数据库时钟。暂停或超预算的 run 把等待中的任务挂起（`run_after = infinity`），恢复时立即到期；run 的状态在它的任务结束
+  丢了租约的处理器被取消、结果作废；有并发上限的种类在一个锁下"计数 + 领取"（PostgreSQL 用事务级 advisory lock；SQLite 即 client 版
+  只有一个进程，用进程内的锁）；同一 `dedupe_key` 同时只跑一个任务。时间一律取**应用时钟**（`banyan/storage/clock.py`，UTC；
+  C1 起取代数据库时钟，因为 SQLite 没有时区）：前提是 API 与 worker 在同一台主机上，或主机时钟已同步——两种形态都满足。
+  暂停或超预算的 run 把等待中的任务挂起（`run_after = PARKED`，固定的 9999-12-31 UTC；C1 前是 PostgreSQL 的 `'infinity'`，
+  迁移 0010 换掉），恢复时立即到期；run 的状态在它的任务结束
   （done / dead）时结算，读进度不写库。一个 run 启动时若某节点已有 prefetch 任务在等，那个任务改归这个 run。
 - **流式回答保活**：回答进行中每 `BANYAN_STREAM_STALE_S / 3` 刷新一次占位消息的 `updated_at`；清扫器只把超过 `BANYAN_STREAM_STALE_S`
   没刷新的 `streaming` 占位改成 `failed`（进程死掉留下的），不会误伤正在进行的长回答。
@@ -464,6 +467,10 @@ provider 由配置决定（`BANYAN_SEARCH_PROVIDER`；**默认 Tavily**，owner 
 2. **出站防护**（用户消息里的 URL 不可信，可能指向 `127.0.0.1:8600` 的 steward admin、Ollama 或云元数据地址）：只允许 `https`；解析主机名后所有地址必须是公网地址（拒绝私网、回环、链路本地、CGNAT、组播、保留地址，以及写成 IPv6 的 IPv4）；连接发往校验过的 IP，主机名只用于 SNI 与 `Host`（防 DNS rebinding）；重定向最多 3 跳且每跳重新校验；响应体有大小上限，且只收未压缩的内容（请求 `Accept-Encoding: identity`，带 `Content-Encoding` 的响应直接拒绝、不解压，`Content-Length` 超限提前拒绝：解压发生在大小检查之前，压缩炸弹能撑爆内存；B4 提交后的安全审查发现，steward 的原版同样有此问题）。实现照搬 steward 的 `outbound.py`（steward 设计 §11 P5c），移植到 httpx：`banyan/tools/outbound.py`，连同它的测试。`BANYAN_ALLOW_PRIVATE_URLS=true` 仅供本地测试。
 
 ## 8. llm-steward 集成
+
+> **Client 版（§14，C2 起）**：同一个 `StewardClient` Protocol 由 `banyan.knowledge.LocalKnowledge` 实现——知识与记忆是知识目录
+> （`BANYAN_KNOWLEDGE_DIR`）里的 Markdown 文件，检索是 SQLite FTS5 trigram，不经 steward。本节其余内容只适用于 server 版；
+> 两种实现共同遵守的语义由 `tests/unit/test_knowledge_contract.py` 钉住。设置了 `knowledge_dir` 就不能再设 `steward_url`。
 
 > 所有字段名、端点、请求体以 steward 的 OpenAPI 与 `docs/llm-steward-design.md` §5–§7 为准，本节只定义 Banyan 侧的语义与映射。
 
@@ -990,6 +997,90 @@ owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）�
   Codex review 两项，都已修（先红后绿）：P1 回答失败正在落库时被停止，占位会停在 `streaming` 直到 sweeper——所有结局的写入都走 `_through`（开始了就写完，再放行取消）；P2 点停止后立刻离开页面，停止请求可能被浏览器取消——该请求带 `keepalive`。修复很小且不涉及 §4、§6、§8，没有再跑一次 Codex。
   实现中发现并修的两个时序问题：客户端在读第一个事件前就断开时，回答 task 还没建，占位会一直 `streaming`（task 现在在 `stream_answer` 里立即创建）；支线页首次加载时答案恰好在两个请求之间提交，页面不再刷新（见上，`useLatestAnswer`）。
 
+### C0–C4 — Client 版（2026-12-01）
+
+owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——下载一个 zip、解压、运行，浏览器打开 `localhost` 就能用。设计见 §14
+与 `docs/superpowers/specs/2026-12-01-client-edition-design.md`；C0 / C1 的计划在 `docs/superpowers/plans/2026-12-01-client-c0-c1-sqlite.md`。
+
+- [x] **C0 可行性 spike**（丢弃式）：FTS5 trigram 中文检索、进程内 lite-aicli 本地入口的流式输出、PyInstaller onedir 打包后运行，三项都成立
+  （结论在 spec §10；三平台留到 C4 的 CI）
+- [x] **C1 方言无关的数据库**：后端在 PostgreSQL 与 SQLite 上跑同一套测试
+  - 可移植列类型（`models/types.py`：`Json`、`StrList`、`UuidList`、`UtcDateTime`），部分索引两种方言同一条件（`partial_index`）
+  - 任务队列：`PARKED` 哨兵取代 `'infinity'`（迁移 0010，只在 PG 上执行），应用时钟取代数据库时钟，SQLite 上的上限锁在进程内
+  - 服务层去掉 PG 专有写法：`DISTINCT ON` → 窗口函数，`unnest` / `&&` → Python 求交，JSONB `||` / `has_key` → Python 合并，
+    `postgresql.insert` → 按方言选择
+  - SQLite 建库（`banyan/bootstrap.py`）：首次 `create_all` + stamp head；`SQLITE_BASELINE = "0010"` 之后的迁移必须两种方言都能跑
+    （`render_as_batch`，测试里降到 baseline 再升回 head）；`banyan migrate` 在 SQLite 上只接受 head
+  - 测试：`BANYAN_TEST_DATABASE_URL` 决定方言（SQLite 每个测试一个新文件）；CI 新增 `backend-sqlite` job
+  - 验收：SQLite 489 通过、PostgreSQL 489 通过（零跳过），ruff、mypy、import-linter 全绿；PG 上 `alembic check` 无漂移；前端未改
+    （typecheck、123 个测试通过）。CI 的新 job 要推送后才跑。
+  - **收尾记录**：/simplify（四个角度）改了：一个时钟（`storage/clock.py`）、`partial_index()` 去掉条件的重复书写、bootstrap 只建一个引擎、
+    `StrList` 用 `with_variant`、`next_due_s` 一次查询、`JobQueue` 要求绑定了引擎的 sessionmaker、fixture `pg_url` 改名 `db_url`。
+    未改：按方言分支的两个测试不拆（拆开就要按方言 skip，CI 不允许 skip）；`expired_entries` 每次读全部过期 web 回答的 id 列表、
+    sweep 逐行更新（单用户规模可忽略）。
+    Codex 两条都驳回：应用时钟在多主机下会误判租约（API、hub 与 worker 同进程同主机，写进 §4 的前提）；SQLite 并发领取会
+    `database is locked`（pysqlite 的 SELECT 不在事务里、UPDATE 按 busy_timeout 等待；20 个并发领取的测试在 SQLite 上通过）。
+    最终审查（全新 reviewer）修了：恢复后断言在零行时也会通过；SQLite 上限锁加了确定复现竞态的测试（去掉锁必红）；`migrate`
+    在 SQLite 上指定旧版本时给清楚的错误。执行中发现计划漏掉的 PG 专有写法：`runs.py` 的 JSONB `||` 合并与 `has_key`、测试里的
+    `isfinite()`，都已改。
+- [x] **C2 本地知识库**（Markdown + SQLite FTS5，实现 `StewardClient` Protocol；`BANYAN_KNOWLEDGE_DIR`）
+  - `banyan/knowledge/`：`files.py`（frontmatter + 正文，原子写，被占用时重试）、`query.py`（问题拆成词与 3 字窗口；2 字词走 LIKE；
+    长条目按 `token_budget` 截取命中附近）、`index.py`（派生索引：条目、FTS5 trigram、幂等答复、反馈计数、墓碑、坏文件）、`local.py`
+  - 只认 `topic-*`、`_memory`、`_candidates` 三类目录；手改的文件增量重新索引，手写的新文件收录一次并补写 id；坏文件跳过、
+    `/health` 报 degraded；索引损坏或被删就从 Markdown 重建
+  - 在幂等键下写入的条目、卡片、记忆，id 由键派生（uuid5）：崩溃后重试落在同一个文件上，不会重复
+  - 记忆：不抽取；手动新增与编辑（`MemoryEditor`，`POST /v1/memory`、`PATCH /v1/memory/{id}` 可带 `content`；steward 不支持时
+    404 `not_supported`）；置顶的每次检索都带上；卡片来自高风险提议，接受后成为该主题的条目
+  - 规则 1、2 改写（知识只经 `StewardClient` Protocol）；import-linter：`banyan.knowledge` 自成一层
+  - 验收：SQLite 569 通过、PostgreSQL 569 通过；契约测试同一套用例跑在 `FakeSteward` 与 `LocalKnowledge` 上；端到端
+    `test_local_kb_first.py`（第一次走模型并写出 `.md`，换中文说法再问命中 KB 并引用该文件，"错了"记到该条目）两种数据库都过；
+    前端只重新生成了 OpenAPI client（typecheck 与 123 个测试通过）
+  - **收尾记录**：/simplify 发现一个 bug——Banyan 读回的文件被手改坏后，置顶、编辑、接受卡片会 500；改为 503 并指出文件（先红后绿）。
+    整理：读改写、幂等各收成一处，一个时钟，索引 `synchronous=NORMAL`。Codex 五条：四条成立已修（崩溃后重复、接受卡片后崩溃卡片复活、
+    frontmatter 的 `valid_to`、Windows 上删除坏索引前先关连接），一条驳回（反馈不校验 `retrieval_id`：唯一调用方是 Banyan 自己的 pipeline）。
+    最终审查四条重要问题都已修（长笔记被上下文预算丢弃、`topic-*` 以外的目录被改写、收录写入失败拖垮整个检索、崩溃后重复），
+    外加两字母词、假名与韩文、字符串标签、重复 id、`health()` 先扫描。未做：反馈在检索时加权、记录 `retrieval_id`（计数先留着）；
+    用 kind 列代替以 `_` 开头的目录约定。
+- [x] **C3 client 形态与启动**（`banyan start`；计划 `docs/superpowers/plans/2026-12-01-client-c3-start.md`）
+  - 首次运行在数据目录（`BANYAN_HOME`，否则 platformdirs）写 `banyan.env`（随机 token，值都加引号）与 `roles.yaml`（包内模板，
+    模型名只在这里），之后不覆盖；`Settings.edition = client` 要求 SQLite、知识目录、单进程
+  - lite-aicli 的本地入口挂在同一端口的 `/_aicli`（随机 token 只在本进程；roles 的 provider 用 `base_url_env`）；lite-aicli 的配置由
+    roles 文件派生；首次显示它的风险声明（无控制台视为拒绝）；用它自己的检查确认 Claude Code 已登录，失败时说清怎么做
+  - 每个数据目录一个实例：操作系统文件锁（fcntl / msvcrt），第二次 start 只打开浏览器；端口 8800 起找空的，`--port` 指定的被占就报错
+  - 只认本机：client 版或挂了 `/_aicli` 时 TrustedHostMiddleware；`GET /v1/meta`；client 版 `banyan worker` 拒绝启动
+  - 订阅忙（429 `liteaicli_busy`）：任务暂停 30 秒、不耗次数；交互请求给 `aicli_busy`
+  - 前端：`#token=` 登录后立刻从地址栏去掉；记忆页在 client 版可新增、编辑；**界面默认英文**（owner 2026-12-01，取代 2026-11-13 的中文），
+    新主题的语言跟着界面，API 不传时也是英文
+  - 验收：后端 SQLite 608 通过；PostgreSQL 607 通过 + 1 个已知的偶发（`test_many_workers_never_claim_the_same_job`，并发 20 个连接时
+    建连超时，C1 时也见过，单独连跑 5 次都过）；前端 126 通过。**owner 机器上的真实验收（2026-12-01，Claude Max 订阅经 `/_aicli`）**：
+    风险声明 → 大纲 11 s → 讲解 18 s → 提问 15 s（`source: llm`）→ worker 写出 `.md` → 换说法再问 `judge: hit`、`source: kb`、引用两条
+    本地知识 → 手写记忆 → Ctrl-C 后再 start，主题、记忆、知识都在。验收中发现并修复：Banyan 只装了 `lite-aicli[hub]`，client 版需要
+    `[claude,serve]`（否则启动停在 "claude extra not installed"）
+  - **收尾记录**：/simplify：`start()` 拆出 `_aicli_entrance`、600 文件的写法一处、`LOCAL_AICLI` 放 `banyan.config`（server 版不再加载
+    client 代码）、前端 `updateMemory` 一处。Codex 六条：四条成立已修（同时两次 start、把别的服务当成 Banyan、`banyan.env` 路径转义、
+    失败后环境里留 token），两条驳回（client 设置能接 steward——校验器要求知识目录、与 steward 互斥；roles.yaml 非 600——不含密钥）。
+    最终审查：Windows 无 `os.fchmod`、坏的 `banyan.env` / `roles.yaml` 报出文件名、实例锁、删掉 `BANYAN_EDITION` 后仍检查 Host 等都已修
+    （先红后绿）。token 仍放在启动地址的片段里（owner 2026-12-01 选择维持现状），但不再打印到终端。测试里同一线程起两个 uvicorn 会把
+    SIGTERM 留给已关闭的那个，sse-starlette 据此结束后面所有 SSE 流——测试里还原信号处理器
+- [x] **C4 打包与三平台 CI**（计划 `docs/superpowers/plans/2026-12-01-client-c4-zip.md`；说明 `docs/client.md`）——代码与本机验收完成，
+  **四平台 CI 待首次推送后运行**
+  - `packaging/`：PyInstaller onedir（spec 排除 claude-agent-sdk 自带的 Claude Code，owner 2026-12-01：用户自己安装并登录 Claude Code，
+    lite-aicli 在 PATH 上找到它）、`build.py`（前端打进包内 `banyan/web`，产物 `banyan-<version>-<os>-<arch>.zip`）、`smoke.py`
+    （解压到带空格的目录：`selfcheck`、版本比对、fakes 启动、`/health`、`/v1/meta`、页面、第二次启动、停止与锁）
+  - `banyan version`、`banyan selfcheck`（包内 SQLite 的 FTS5 trigram、roles 模板、前端、全部模块可导入、全部 prompt 可编译、导出可渲染、
+    Claude driver）；双击（无参数）等于 `banyan start`
+  - `.github/workflows/client-build.yml`：macos-15（Apple 芯片）、windows-latest、ubuntu-22.04（glibc 2.35 的下限）构建并冒烟——**不提供
+    Intel Mac**（owner 2026-12-01：cryptography 自 49.0 起没有 macOS x86_64 wheel，源码构建后与打包的 OpenSSL 冲突）；
+    `client-v*` tag 先核对版本再发 Release（附 SHA256SUMS）；第三方 action 锁 SHA，默认只读权限
+  - 本机验收：macOS arm64 zip 67 MB，冒烟通过；解压后真实启动，PATH 上的 Claude Code 生成大纲（12 s，英文）
+  - **已知限制**：Windows 的 zip 能构建、能冒烟，但真实启动给出"暂不支持"并退出，等 lite-aicli 的 Windows driver（lite-aicli 在 import 时就要
+    `fcntl`，所以 Banyan 只在用到时才 import 它）；Codex / Gemini 等 lite-aicli A5
+  - **收尾记录**：/simplify 五处（冒烟用 dotenv 读 token、selfcheck 用知识库自己的 Index、PR 只在打包与依赖改动时跑四平台、`--no-dev`）。
+    Codex 三条都修（macos-14 已退役、冒烟的等待不受 readline 阻塞、版本比对）。最终审查：uvicorn 关闭后用原处理器重发信号，SIGTERM /
+    Windows 的 SIGBREAK（关闭控制台）会在 `finally` 之前结束进程——两者改为与 Ctrl-C 一样中断（先红后绿）；Windows 真实启动会在
+    lite-aicli 记录风险声明时崩溃（`O_NOFOLLOW`）——改为说明并退出；selfcheck 补上冒烟用 fakes 时碰不到的部分；Linux 改在 22.04 构建
+- [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
+
 ### 之后（v2 候选）
 
 - 导入 Claude / ChatGPT 导出的历史对话
@@ -1027,3 +1118,14 @@ owner 2026-12-01 的两个决定，改了 §9（中断语义、两条路由）�
 | 按 entry 的反馈端点 | 不经 retrieval 的条目评价 | 只对本次检索的 item 反馈（§6.3） |
 | SDK 写入方法接受调用方的 `idempotency_key` | 用 SDK 客户端发请求，同时保留按来源派生的键 | httpx 直接调 REST，只用 SDK 的模型（§8.3） |
 | `EntryCreate.author_type`（`ai`） | 模型生成的条目如实记录作者，steward 的审核与统计能区分 | tag `author:ai`（§8.1、§8.2） |
+
+## 14. 两种形态：Server 版与 Client 版（2026-12-01）
+
+完整设计：`docs/superpowers/specs/2026-12-01-client-edition-design.md`（owner 2026-12-01 审批）。要点：
+
+- **Server 版**不变：PostgreSQL + llm-steward + 部署在 VM / 本机（§12 B6、A4）。
+- **Client 版**：下载对应平台的 zip（PyInstaller onedir，不需要 Python / uv / Docker / Postgres / Ollama），解压运行，浏览器打开
+  `localhost`。数据库用 SQLite；知识库是本地 Markdown（每条一个 `.md`，SQLite FTS5 trigram 索引），实现同一个 `StewardClient`
+  Protocol，pipeline 不变；模型只经本机登录的 CLI（Claude Code、Codex、Gemini CLI）走 lite-aicli 的本地入口，不用 API key；
+  DeepSeek 暂不做；macOS、Windows、Linux 三平台。记忆只做手动与置顶。两种形态不混搭。
+- 规则 1 已改写（C2）：知识只经 `StewardClient` Protocol——server 版是 steward，client 版是本地 Markdown（§8 开头）。
