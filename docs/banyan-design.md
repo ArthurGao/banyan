@@ -1020,7 +1020,9 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     在 SQLite 上指定旧版本时给清楚的错误。执行中发现计划漏掉的 PG 专有写法：`runs.py` 的 JSONB `||` 合并与 `has_key`、测试里的
     `isfinite()`，都已改。
 - [ ] **C2 本地知识库**（Markdown + SQLite FTS5，实现 `StewardClient` Protocol）
-- [ ] **C3 client 形态与启动**（`BANYAN_EDITION`、数据目录、`banyan start`、token 交接、默认 roles、`/v1/meta`）
+- [ ] **C3 client 形态与启动**（`BANYAN_EDITION`、数据目录、`banyan start`、token 交接、默认 roles、`/v1/meta`）；
+  另有 owner 2026-12-01 同意的一项：lite-aicli 回 `liteaicli_busy`（429，并发名额满）时，任务像 connector 离线一样暂停等待、
+  不耗次数，交互请求排队或给出可重试的提示，而不是直接失败
 - [ ] **C4 打包与三平台 CI**（PyInstaller onedir，四个产物，zip 解压即用）
 - [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
 
