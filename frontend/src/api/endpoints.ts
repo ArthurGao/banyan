@@ -14,6 +14,7 @@ import type {
   HealthOut,
   MemoryOut,
   MemoryPageOut,
+  MetaOut,
   MessageOut,
   NodeCreate,
   NodeDeleted,
@@ -109,7 +110,10 @@ export const api = {
   exportHtml: (exportId: string) => requestText(`/v1/exports/${exportId}`),
 
   memories: (cursor: string | null) => request<MemoryPageOut>('GET', `/v1/memory${q({ cursor, limit: 20 })}`),
-  pinMemory: (id: string, pinned: boolean) => request<MemoryOut>('PATCH', `/v1/memory/${id}`, { pinned }),
+  updateMemory: (id: string, change: { pinned: boolean } | { content: string }) =>
+    request<MemoryOut>('PATCH', `/v1/memory/${id}`, change),
+  addMemory: (content: string) => request<MemoryOut>('POST', '/v1/memory', { content }),
+  meta: () => request<MetaOut>('GET', '/v1/meta'),
   deleteMemory: (id: string) => request<undefined>('DELETE', `/v1/memory/${id}`),
   candidates: () => request<CandidatePageOut>('GET', `/v1/memory/candidates${q({ limit: 50 })}`),
   decideCandidate: (id: string, decision: 'accept' | 'reject', note: string | null) =>

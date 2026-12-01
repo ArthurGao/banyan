@@ -1,6 +1,6 @@
-// UI language: Chinese / English, switchable (owner decision 2026-11-12). Chinese is the default
-// whatever the browser says (owner 2026-11-13); English only when chosen, and that choice is kept per
-// device. Technical terms (KB, token, model names) stay English in both.
+// UI language: Chinese / English, switchable (owner decision 2026-11-12). English is the default
+// whatever the browser says (owner 2026-12-01, replacing Chinese of 2026-11-13); Chinese only when
+// chosen, and that choice is kept per device. Technical terms (KB, token, model names) stay English.
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { en } from '@/i18n/en'
@@ -14,9 +14,9 @@ const KEY = 'banyan.language'
 
 export function storedLanguage(): UiLanguage {
   try {
-    return localStorage.getItem(KEY) === 'en' ? 'en' : 'zh'
+    return localStorage.getItem(KEY) === 'zh' ? 'zh' : 'en'
   } catch {
-    return 'zh'
+    return 'en'
   }
 }
 
@@ -32,7 +32,7 @@ export async function setLanguage(language: UiLanguage): Promise<void> {
 void i18n.use(initReactI18next).init({
   resources: { zh: { translation: zh }, en: { translation: en } },
   lng: storedLanguage(),
-  fallbackLng: 'zh',
+  fallbackLng: 'en',
   supportedLngs: LANGUAGES,
   interpolation: { escapeValue: false },
 })

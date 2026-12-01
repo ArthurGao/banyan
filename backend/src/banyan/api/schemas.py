@@ -34,7 +34,7 @@ class TopicCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     goal: str | None = Field(default=None, max_length=2000)
     level: Level = Level.BEGINNER
-    language: Language = Language.ZH
+    language: Language = Language.EN  # owner 2026-12-01
     instructions: str | None = Field(default=None, max_length=10_000)
 
 
@@ -355,3 +355,9 @@ class QuickAskIn(AskBody):
         if (self.node_id is None) == (self.new_node is None):
             raise ValueError("give exactly one of node_id and new_node")
         return self
+
+
+class MetaOut(BaseModel):
+    edition: Literal["server", "client"]
+    memory_editing: bool = Field(description="Memories can be written and edited by hand")
+    web_search: bool = Field(description="A search provider is configured")

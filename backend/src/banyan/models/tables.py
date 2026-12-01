@@ -58,7 +58,7 @@ class Topic(Base):
     goal: Mapped[str | None] = mapped_column(Text)
     level: Mapped[Level] = mapped_column(enum_column(Level, "topic_level"), default=Level.BEGINNER)
     language: Mapped[Language] = mapped_column(
-        enum_column(Language, "topic_language"), default=Language.ZH
+        enum_column(Language, "topic_language"), default=Language.EN
     )
     instructions: Mapped[str | None] = mapped_column(Text)
     steward_collection_id: Mapped[str | None] = mapped_column(String(64))

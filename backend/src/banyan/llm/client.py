@@ -48,10 +48,11 @@ class ToolCalled:
 
 
 # The model is out of reach for a while, through no fault of the request (design §7.1, provider
-# `aicli`): the lite-aicli facade has no connector online, or the subscription's daily limit is
-# reached. Still kind "provider" (a stored error kind); `unavailable` says which, so a job pauses
-# instead of spending its attempts and the learner is told what to do.
-Unavailable = Literal["connector_offline", "over_limit"]
+# `aicli`): the lite-aicli facade has no connector online, the subscription's daily limit is
+# reached, or every slot of the CLI is taken by other calls (busy). Still kind "provider" (a
+# stored error kind); `unavailable` says which, so a job pauses instead of spending its attempts
+# and the learner is told what to do.
+Unavailable = Literal["connector_offline", "over_limit", "busy"]
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,9 @@ UNAVAILABLE: dict[Unavailable, UnavailableSpec] = {
     ),
     "over_limit": UnavailableSpec(
         "liteaicli_over_limit", "aicli_over_limit", "the subscription's daily limit is reached"
+    ),
+    "busy": UnavailableSpec(
+        "liteaicli_busy", "aicli_busy", "the subscription is busy with other calls"
     ),
 }
 _BY_PROVIDER_TYPE: dict[str, Unavailable] = {
@@ -123,8 +127,9 @@ class RoleClient:
             spec = config.model_for(role)
             assert spec is not None  # RolesConfig validated the mapping
             provider = config.providers[spec.provider]
+            url = provider.url()
             models[role] = RoleModel(
-                spec.provider, spec.name, _build(provider, spec.name), provider.base_url
+                spec.provider, spec.name, _build(provider, spec.name, url), url
             )
         return cls(models, timeout_s=timeout_s)
 
@@ -308,7 +313,7 @@ def _tokens(messages: list[ModelMessage]) -> tuple[int | None, int | None]:
     )
 
 
-def _build(provider: ProviderConfig, name: str) -> Model:
+def _build(provider: ProviderConfig, name: str, url: str | None) -> Model:
     key = os.environ.get(provider.api_key_env) if provider.api_key_env else None
     if provider.kind == "anthropic":
         from pydantic_ai.models.anthropic import AnthropicModel
@@ -319,6 +324,4 @@ def _build(provider: ProviderConfig, name: str) -> Model:
     from pydantic_ai.providers.openai import OpenAIProvider
 
     # `openai_compatible` (DeepSeek, Kimi, Ollama, llm-gateway) is `openai` with a base_url.
-    return OpenAIChatModel(
-        name, provider=OpenAIProvider(base_url=provider.base_url, api_key=key or "unused")
-    )
+    return OpenAIChatModel(name, provider=OpenAIProvider(base_url=url, api_key=key or "unused"))

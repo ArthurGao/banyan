@@ -21,6 +21,18 @@ def serve(host: str = "127.0.0.1", port: int = 8800, reload: bool = False) -> No
 
 
 @app.command()
+def start(
+    port: int | None = typer.Option(None, help="Default: 8800, or the next free port; 0: any"),
+    browser: bool = typer.Option(True, help="Open the browser once Banyan is up"),
+) -> None:
+    """Start Banyan on this computer (the client edition, design §14): first run included."""
+    from banyan.client.home import data_dir
+    from banyan.client.start import start as run_client
+
+    raise typer.Exit(run_client(data_dir(), port=port, open_browser=browser))
+
+
+@app.command()
 def worker() -> None:
     """Run the job worker on its own (set BANYAN_RUN_WORKER=false on `banyan serve`)."""
     import asyncio
@@ -30,6 +42,11 @@ def worker() -> None:
     from banyan.worker.run import run
 
     settings = Settings()
+    if settings.edition == "client":  # one process next to SQLite (design §14)
+        typer.echo(
+            "banyan worker: the client edition runs its worker inside `banyan start`", err=True
+        )
+        raise typer.Exit(2)
     if settings.aicli_tokens_file is not None:  # the hub lives in `banyan serve` (design §7.1)
         typer.echo(f"banyan worker: {ONE_PROCESS}", err=True)
         raise typer.Exit(2)

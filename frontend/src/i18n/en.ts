@@ -23,6 +23,7 @@ export const en: Messages = {
   failure: {
     connector_offline: 'Your computer is offline: start liteaicli connect on it, then retry.',
     aicli_over_limit: "The subscription's daily limit is reached: try again tomorrow.",
+    aicli_busy: 'The subscription is busy with other answers: try again in a moment.',
   },
   token: {
     title: 'Enter the API token',
@@ -239,6 +240,9 @@ export const en: Messages = {
     reject: 'Reject',
     risk: { low: 'Low risk', medium: 'Medium risk', high: 'High risk' },
     note: 'Note (optional)',
+    add: 'Add memory',
+    newLabel: 'New memory',
+    editLabel: 'Edit memory',
   },
   quickAsk: {
     placeholder: 'Quick ask: just ask, it is filed under a node of the outline',

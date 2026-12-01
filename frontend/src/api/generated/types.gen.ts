@@ -521,6 +521,28 @@ export type MessageRole = 'user' | 'assistant';
 export type MessageStatus = 'streaming' | 'done' | 'aborted' | 'failed';
 
 /**
+ * MetaOut
+ */
+export type MetaOut = {
+    /**
+     * Edition
+     */
+    edition: 'server' | 'client';
+    /**
+     * Memory Editing
+     *
+     * Memories can be written and edited by hand
+     */
+    memory_editing: boolean;
+    /**
+     * Web Search
+     *
+     * A search provider is configured
+     */
+    web_search: boolean;
+};
+
+/**
  * NewNodeIn
  */
 export type NewNodeIn = {
@@ -1671,6 +1693,22 @@ export type StopAnswerResponses = {
 };
 
 export type StopAnswerResponse = StopAnswerResponses[keyof StopAnswerResponses];
+
+export type MetaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/meta';
+};
+
+export type MetaResponses = {
+    /**
+     * Successful Response
+     */
+    200: MetaOut;
+};
+
+export type MetaResponse = MetaResponses[keyof MetaResponses];
 
 export type DeleteNodeData = {
     body?: never;

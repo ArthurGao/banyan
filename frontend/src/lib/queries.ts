@@ -17,9 +17,12 @@ export const keys = {
   candidates: ['candidates'] as const,
   usage: ['usage'] as const,
   health: ['health'] as const,
+  meta: ['meta'] as const,
 }
 
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: api.topics })
+/** What this deployment offers (design §14); unknown (an older API) counts as nothing extra. */
+export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: Infinity })
 
 /** The topic with its outline in reading order (numbered), computed once per response. */
 // Stable selectors: TanStack re-runs an inline one on every render of every observer.

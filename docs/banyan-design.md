@@ -1041,9 +1041,27 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     最终审查四条重要问题都已修（长笔记被上下文预算丢弃、`topic-*` 以外的目录被改写、收录写入失败拖垮整个检索、崩溃后重复），
     外加两字母词、假名与韩文、字符串标签、重复 id、`health()` 先扫描。未做：反馈在检索时加权、记录 `retrieval_id`（计数先留着）；
     用 kind 列代替以 `_` 开头的目录约定。
-- [ ] **C3 client 形态与启动**（`BANYAN_EDITION`、数据目录、`banyan start`、token 交接、默认 roles、`/v1/meta`）；
-  另有 owner 2026-12-01 同意的一项：lite-aicli 回 `liteaicli_busy`（429，并发名额满）时，任务像 connector 离线一样暂停等待、
-  不耗次数，交互请求排队或给出可重试的提示，而不是直接失败
+- [x] **C3 client 形态与启动**（`banyan start`；计划 `docs/superpowers/plans/2026-12-01-client-c3-start.md`）
+  - 首次运行在数据目录（`BANYAN_HOME`，否则 platformdirs）写 `banyan.env`（随机 token，值都加引号）与 `roles.yaml`（包内模板，
+    模型名只在这里），之后不覆盖；`Settings.edition = client` 要求 SQLite、知识目录、单进程
+  - lite-aicli 的本地入口挂在同一端口的 `/_aicli`（随机 token 只在本进程；roles 的 provider 用 `base_url_env`）；lite-aicli 的配置由
+    roles 文件派生；首次显示它的风险声明（无控制台视为拒绝）；用它自己的检查确认 Claude Code 已登录，失败时说清怎么做
+  - 每个数据目录一个实例：操作系统文件锁（fcntl / msvcrt），第二次 start 只打开浏览器；端口 8800 起找空的，`--port` 指定的被占就报错
+  - 只认本机：client 版或挂了 `/_aicli` 时 TrustedHostMiddleware；`GET /v1/meta`；client 版 `banyan worker` 拒绝启动
+  - 订阅忙（429 `liteaicli_busy`）：任务暂停 30 秒、不耗次数；交互请求给 `aicli_busy`
+  - 前端：`#token=` 登录后立刻从地址栏去掉；记忆页在 client 版可新增、编辑；**界面默认英文**（owner 2026-12-01，取代 2026-11-13 的中文），
+    新主题的语言跟着界面，API 不传时也是英文
+  - 验收：后端 SQLite 608 通过；PostgreSQL 607 通过 + 1 个已知的偶发（`test_many_workers_never_claim_the_same_job`，并发 20 个连接时
+    建连超时，C1 时也见过，单独连跑 5 次都过）；前端 126 通过。**owner 机器上的真实验收（2026-12-01，Claude Max 订阅经 `/_aicli`）**：
+    风险声明 → 大纲 11 s → 讲解 18 s → 提问 15 s（`source: llm`）→ worker 写出 `.md` → 换说法再问 `judge: hit`、`source: kb`、引用两条
+    本地知识 → 手写记忆 → Ctrl-C 后再 start，主题、记忆、知识都在。验收中发现并修复：Banyan 只装了 `lite-aicli[hub]`，client 版需要
+    `[claude,serve]`（否则启动停在 "claude extra not installed"）
+  - **收尾记录**：/simplify：`start()` 拆出 `_aicli_entrance`、600 文件的写法一处、`LOCAL_AICLI` 放 `banyan.config`（server 版不再加载
+    client 代码）、前端 `updateMemory` 一处。Codex 六条：四条成立已修（同时两次 start、把别的服务当成 Banyan、`banyan.env` 路径转义、
+    失败后环境里留 token），两条驳回（client 设置能接 steward——校验器要求知识目录、与 steward 互斥；roles.yaml 非 600——不含密钥）。
+    最终审查：Windows 无 `os.fchmod`、坏的 `banyan.env` / `roles.yaml` 报出文件名、实例锁、删掉 `BANYAN_EDITION` 后仍检查 Host 等都已修
+    （先红后绿）。token 仍放在启动地址的片段里（owner 2026-12-01 选择维持现状），但不再打印到终端。测试里同一线程起两个 uvicorn 会把
+    SIGTERM 留给已关闭的那个，sse-starlette 据此结束后面所有 SSE 流——测试里还原信号处理器
 - [ ] **C4 打包与三平台 CI**（PyInstaller onedir，四个产物，zip 解压即用）
 - [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
 

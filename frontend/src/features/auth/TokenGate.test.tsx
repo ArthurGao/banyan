@@ -42,3 +42,13 @@ test('a 401 anywhere later brings the form back', async () => {
   setToken(null)
   expect(await screen.findByLabelText('API token')).toBeInTheDocument()
 })
+
+test('the token in the start link signs in and leaves the address bar', () => {
+  setToken(null)
+  window.history.replaceState(null, '', '/topics#token=from-banyan-start')
+  renderGate()
+  expect(screen.getByText('APP')).toBeInTheDocument()
+  expect(getToken()).toBe('from-banyan-start')
+  expect(window.location.hash).toBe('')
+  expect(window.location.pathname).toBe('/topics')
+})

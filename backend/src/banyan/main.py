@@ -13,13 +13,14 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.routing import Mount
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from banyan.api import aicli, errors, system, v1
-from banyan.config import Settings
+from banyan.config import LOCAL_AICLI, Settings
 from banyan.jobs.runner import Activity
 from banyan.knowledge import LocalKnowledge
 from banyan.llm import RoleClient, load_roles
@@ -38,6 +39,7 @@ from banyan.worker.run import watch_connector
 from banyan.worker.sweep import sweep_stale_streams
 
 log = logging.getLogger("banyan")
+LOOPBACK_HOSTS = ["127.0.0.1", "localhost"]  # Starlette compares the host without its port
 
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
@@ -62,8 +64,10 @@ def create_app(
     steward: StewardClient | None = None,
     llm: RoleClient | None = None,
     web: Web | None = None,
+    aicli_local: ASGIApp | None = None,
 ) -> FastAPI:
-    """`steward`, `llm` and `web` replace the clients built from settings (tests pass fakes)."""
+    """`steward`, `llm` and `web` replace the clients built from settings (tests pass fakes).
+    `aicli_local`: lite-aicli's local entrance, served at /_aicli (client edition, design §14)."""
     resolved = settings or Settings()
 
     @asynccontextmanager
@@ -122,8 +126,14 @@ def create_app(
             allow_headers=["Authorization", "Content-Type", "Accept", "Last-Event-ID"],
             max_age=600,
         )
+    if resolved.edition == "client" or aicli_local is not None:
+        # Only this computer may call it: a page on any other host name (DNS rebinding) is refused.
+        # Also whenever lite-aicli's entrance is served, whatever banyan.env says.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOOPBACK_HOSTS)
     # Before the app shell: its catch-all would answer /aicli/... otherwise.
     aicli.mount(app, resolved)
+    if aicli_local is not None:
+        app.mount(LOCAL_AICLI, aicli_local)
     if resolved.frontend_dist is not None:
         serve_frontend(app, resolved.frontend_dist)
     return app

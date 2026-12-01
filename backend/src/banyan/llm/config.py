@@ -29,7 +29,24 @@ class ProviderConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: ProviderKind
     base_url: str | None = None
+    # Or the variable that holds it, for a URL known only at start (the client edition's
+    # lite-aicli entrance is on the port `banyan start` picks).
+    base_url_env: str | None = None
     api_key_env: str | None = None
+
+    @model_validator(mode="after")
+    def _one_url(self) -> Self:
+        if self.base_url is not None and self.base_url_env is not None:
+            raise ValueError("give base_url or base_url_env, not both")
+        return self
+
+    def url(self) -> str | None:
+        if self.base_url_env is None:
+            return self.base_url
+        value = os.environ.get(self.base_url_env)
+        if not value:
+            raise RuntimeError(f"{self.base_url_env} is not set (the provider's base URL)")
+        return value
 
 
 class ModelConfig(BaseModel):
@@ -86,7 +103,7 @@ class RolesConfig(BaseModel):
 
 
 def load_roles(path: Path) -> RolesConfig:
-    config = RolesConfig.model_validate(yaml.safe_load(path.read_text()))
+    config = RolesConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     if missing := config.missing_keys():
         raise ValueError(f"API key variables not set: {', '.join(missing)}")
     return config

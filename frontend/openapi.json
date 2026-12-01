@@ -922,6 +922,35 @@
         "title": "MessageStatus",
         "type": "string"
       },
+      "MetaOut": {
+        "properties": {
+          "edition": {
+            "enum": [
+              "server",
+              "client"
+            ],
+            "title": "Edition",
+            "type": "string"
+          },
+          "memory_editing": {
+            "description": "Memories can be written and edited by hand",
+            "title": "Memory Editing",
+            "type": "boolean"
+          },
+          "web_search": {
+            "description": "A search provider is configured",
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edition",
+          "memory_editing",
+          "web_search"
+        ],
+        "title": "MetaOut",
+        "type": "object"
+      },
       "NewNodeIn": {
         "properties": {
           "parent_id": {
@@ -1571,7 +1600,7 @@
           },
           "language": {
             "$ref": "#/components/schemas/Language",
-            "default": "zh"
+            "default": "en"
           },
           "level": {
             "$ref": "#/components/schemas/Level",
@@ -2967,6 +2996,32 @@
         "summary": "Stop Answer",
         "tags": [
           "feedback"
+        ]
+      }
+    },
+    "/v1/meta": {
+      "get": {
+        "operationId": "meta",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Meta",
+        "tags": [
+          "system"
         ]
       }
     },

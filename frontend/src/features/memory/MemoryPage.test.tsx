@@ -56,3 +56,42 @@ test('a KB card is accepted with the note', async () => {
   await waitFor(() => { expect(calls).toContainEqual({ method: 'POST', path: '/v1/memory/candidates/c1', body: { decision: 'accept', note: 'checked the docs' } }); },
   )
 })
+
+const editable = (memory_editing: boolean) => () => json({ edition: memory_editing ? 'client' : 'server', memory_editing, web_search: false })
+
+test('the client edition writes a memory and edits one', async () => {
+  const calls = mockApi({
+    'GET /v1/meta': editable(true),
+    'GET /v1/memory': () => json({ items: [memory('m1')], next_cursor: null }),
+    'GET /v1/memory/candidates': () => json({ items: [], next_cursor: null }),
+    'POST /v1/memory': () => json(memory('m9'), 201),
+    'PATCH /v1/memory/m1': () => json({ ...memory('m1'), content: 'prefers examples first' }),
+  })
+  renderWithApp(<MemoryPage />)
+  const add = await screen.findByRole('button', { name: 'Add memory' })
+  expect(add).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox', { name: 'New memory' }), '  studies in Chinese ')
+  await userEvent.click(add)
+  await waitFor(() => { expect(calls).toContainEqual({ method: 'POST', path: '/v1/memory', body: { content: 'studies in Chinese' } }); })
+
+  const row = screen.getByText('memory m1').closest('li')!
+  await userEvent.click(row.querySelector('button[aria-label="Edit"]')!)
+  const text = screen.getByRole('textbox', { name: 'Edit memory' })
+  expect(text).toHaveValue('memory m1')
+  await userEvent.clear(text)
+  await userEvent.type(text, 'prefers examples first')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => { expect(calls).toContainEqual({ method: 'PATCH', path: '/v1/memory/m1', body: { content: 'prefers examples first' } }); })
+})
+
+test('the server edition offers no hand-written memories', async () => {
+  mockApi({
+    'GET /v1/meta': editable(false),
+    'GET /v1/memory': () => json({ items: [memory('m1')], next_cursor: null }),
+    'GET /v1/memory/candidates': () => json({ items: [], next_cursor: null }),
+  })
+  renderWithApp(<MemoryPage />)
+  expect(await screen.findByText('memory m1')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'New memory' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+})

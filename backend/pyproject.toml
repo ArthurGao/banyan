@@ -30,8 +30,9 @@ dependencies = [
     "trafilatura>=2.3.1",
     # The lite-aicli hub (design §7.1): roles on the owner's subscription through `liteaicli connect`.
     # Imported only by banyan.main and banyan.api.aicli; pinned to the release wheel.
-    "lite-aicli[hub]",
+    "lite-aicli[hub,claude,serve]",
     "aiosqlite>=0.20",
+    "platformdirs>=4",
 ]
 
 [project.scripts]
@@ -199,7 +200,7 @@ source_modules = ["banyan"]
 forbidden_modules = ["lite_rag", "lite_mem", "mem0", "llm_steward"]
 
 [[tool.importlinter.contracts]]
-name = "Only banyan.main and banyan.api.aicli know lite-aicli (design §7.1): the rest reaches it over HTTP"
+name = "Only banyan.main, banyan.api.aicli and banyan.client know lite-aicli (design §7.1, §14): the rest reaches it over HTTP"
 type = "forbidden"
 source_modules = [
     "banyan.api.v1",

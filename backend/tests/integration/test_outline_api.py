@@ -205,3 +205,11 @@ async def test_a_topic_lists_the_question_branches_of_its_nodes(
     assert (await api.get(f"/v1/topics/{other['id']}")).json()["branches"][0]["title"] == (
         "Not this topic"
     )
+
+
+async def test_a_topic_is_explained_in_english_unless_asked_otherwise(
+    api: httpx.AsyncClient,
+) -> None:
+    # English is the default (owner 2026-12-01); the new-topic dialog sends the UI language.
+    assert (await create_topic(api))["language"] == "en"
+    assert (await create_topic(api, language="zh"))["language"] == "zh"
