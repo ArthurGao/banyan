@@ -2,7 +2,7 @@
 "generate all" runs with an estimate, a token budget, pause / resume / cancel and node retries.
 Both enqueue `node_explain` jobs; the worker runs them through the same pipeline as a request.
 
-A run's jobs are parked (`run_after = infinity`) while it is paused or out of budget and woken when
+A run's jobs are parked (`run_after = PARKED`) while it is paused or out of budget and woken when
 it runs again, so a waiting run costs nothing. Its status settles when a job ends (done or dead),
 in the worker; reading progress never writes.
 """
@@ -12,13 +12,13 @@ import statistics
 import uuid
 from typing import Literal
 
-from sqlalchemy import Update, func, select, text, update
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy import Update, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from banyan.errors import Conflict, NotFound, Unprocessable
 from banyan.ids import uuid7
+from banyan.jobs.queue import PARKED
 from banyan.models import (
     ACTIVE_RUN,
     Branch,
@@ -35,6 +35,7 @@ from banyan.models import (
     UsageLog,
     enqueue,
 )
+from banyan.models.base import utcnow
 from banyan.services import branches, outline, topics
 from banyan.services.lookup import get_or_404
 
@@ -65,15 +66,18 @@ async def enqueue_explain(
     if run_id is not None:
         # A prefetch job already waiting for the node absorbed this one (dedupe): it now works
         # for the run, so the run admits, counts and settles it.
-        await s.execute(
-            update(Job)
+        # Merged in Python, not with JSONB `||`, so the same code runs on SQLite (client edition).
+        waiting = await s.scalar(
+            select(Job)
             .where(
                 Job.dedupe_key == dedupe_key,
                 Job.status == JobStatus.PENDING,
-                ~Job.payload.has_key("run_id"),
+                Job.payload["run_id"].as_string().is_(None),
             )
-            .values(payload=Job.payload.concat({"run_id": str(run_id)}))
+            .with_for_update()
         )
+        if waiting is not None:
+            waiting.payload = waiting.payload | {"run_id": str(run_id)}
 
 
 async def opened(s: AsyncSession, node_id: uuid.UUID) -> None:
@@ -103,24 +107,34 @@ async def node_states(
     """What each node page shows while explanations are made elsewhere (design §5.1.1), in three
     queries for any number of nodes."""
     explained = await branches.explained_nodes(s, node_ids)
+    # Each node's newest main answer: a window function rather than DISTINCT ON (PostgreSQL only).
+    ranked = (
+        select(
+            Branch.node_id,
+            Message.status,
+            func.row_number()
+            .over(
+                partition_by=Branch.node_id,
+                order_by=(Message.created_at.desc(), Message.id.desc()),
+            )
+            .label("newest"),
+        )
+        .join(Message, Message.branch_id == Branch.id)
+        .where(Branch.node_id.in_(node_ids), *branches.MAIN_ANSWER)
+        .subquery()
+    )
     latest = dict(
         (
-            await s.execute(
-                select(Branch.node_id, Message.status)
-                .join(Message, Message.branch_id == Branch.id)
-                .where(Branch.node_id.in_(node_ids), *branches.MAIN_ANSWER)
-                .ext(distinct_on(Branch.node_id))
-                .order_by(Branch.node_id, Message.created_at.desc(), Message.id.desc())
-            )
+            await s.execute(select(ranked.c.node_id, ranked.c.status).where(ranked.c.newest == 1))
         ).all()
     )
     waiting = {
         uuid.UUID(n)
         for n in await s.scalars(
-            select(Job.payload["node_id"].astext).where(
+            select(Job.payload["node_id"].as_string()).where(
                 Job.kind == JobKind.NODE_EXPLAIN,
                 Job.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
-                Job.payload["node_id"].astext.in_([str(n) for n in node_ids]),
+                Job.payload["node_id"].as_string().in_([str(n) for n in node_ids]),
             )
         )
     }
@@ -215,7 +229,7 @@ async def admit(s: AsyncSession, run_id: uuid.UUID) -> Admission:
     if run.status == RunStatus.RUNNING:
         if await tokens_used(s, run_id) + int(run.estimate["tokens_per_node"]) > run.token_budget:
             run.status = RunStatus.BUDGET_EXHAUSTED  # nodes already running finish
-            await s.execute(_waiting_jobs(run_id).values(run_after=text("'infinity'")))
+            await s.execute(_waiting_jobs(run_id).values(run_after=PARKED))
     await s.commit()
     return "go" if run.status == RunStatus.RUNNING else "wait"
 
@@ -254,9 +268,9 @@ async def change_run(
         # Jobs not yet taken are abandoned; a node already being explained finishes.
         await s.execute(_waiting_jobs(run_id).values(status=JobStatus.DEAD, last_error="cancelled"))
     elif run.status == RunStatus.RUNNING:
-        await s.execute(_waiting_jobs(run_id).values(run_after=func.now()))  # wake them
+        await s.execute(_waiting_jobs(run_id).values(run_after=utcnow()))  # wake them
     else:
-        await s.execute(_waiting_jobs(run_id).values(run_after=text("'infinity'")))  # park them
+        await s.execute(_waiting_jobs(run_id).values(run_after=PARKED))  # park them
     await s.commit()
     return run
 
@@ -280,5 +294,5 @@ async def _unexplained(s: AsyncSession, topic_id: uuid.UUID) -> list[uuid.UUID]:
 
 def _waiting_jobs(run_id: uuid.UUID) -> Update:
     return update(Job).where(
-        Job.status == JobStatus.PENDING, Job.payload["run_id"].astext == str(run_id)
+        Job.status == JobStatus.PENDING, Job.payload["run_id"].as_string() == str(run_id)
     )

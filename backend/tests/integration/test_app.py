@@ -7,46 +7,55 @@ import httpx
 import pytest
 from alembic import command
 from alembic.script import ScriptDirectory
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
-from banyan.cli import alembic_config
+from banyan.bootstrap import SQLITE_BASELINE, alembic_config, ensure_schema
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.main import create_app
 from banyan.steward import FakeSteward
-from banyan.storage.db import engine_scope
+from banyan.storage.db import engine_scope, is_sqlite
 from tests.conftest import TEST_SCHEMA, app_client, settings_for
 
 
 async def _version(url: str) -> str | None:
+    schema = None if is_sqlite(url) else TEST_SCHEMA  # SQLite has no schemas
     async with engine_scope(url, schema=TEST_SCHEMA) as engine, engine.connect() as conn:
-        exists = await conn.scalar(
-            text("SELECT to_regclass(:t)"), {"t": f"{TEST_SCHEMA}.alembic_version"}
+        exists = await conn.run_sync(
+            lambda c: inspect(c).has_table("alembic_version", schema=schema)
         )
-        if exists is None:
+        if not exists:
             return None
-        version: str | None = await conn.scalar(
-            text(f"SELECT version_num FROM {TEST_SCHEMA}.alembic_version")
-        )
+        table = "alembic_version" if schema is None else f"{schema}.alembic_version"
+        version: str | None = await conn.scalar(text(f"SELECT version_num FROM {table}"))
         return version
 
 
-async def test_migrations_reach_head_match_the_models_and_downgrade(pg_url: str) -> None:
-    cfg = alembic_config(pg_url, TEST_SCHEMA)
+async def test_migrations_reach_head_match_the_models_and_downgrade(db_url: str) -> None:
+    cfg = alembic_config(db_url, TEST_SCHEMA)
     head = ScriptDirectory.from_config(cfg).get_current_head()
+    if is_sqlite(db_url):
+        # The client edition starts at the SQLite baseline (banyan.bootstrap): the database is
+        # created at head, matches the models, and can go back down to the baseline.
+        await asyncio.to_thread(ensure_schema, db_url, TEST_SCHEMA)
+        assert await _version(db_url) == head
+        await asyncio.to_thread(command.check, cfg)
+        await asyncio.to_thread(command.downgrade, cfg, SQLITE_BASELINE)
+        assert await _version(db_url) == SQLITE_BASELINE
+        return
     await asyncio.to_thread(command.upgrade, cfg, "head")
-    assert await _version(pg_url) == head
+    assert await _version(db_url) == head
     # The migrations create exactly what the models declare (raises on any drift).
     await asyncio.to_thread(command.check, cfg)
     await asyncio.to_thread(command.downgrade, cfg, "base")
-    assert await _version(pg_url) is None
+    assert await _version(db_url) is None
 
 
 @pytest.fixture
-async def http(pg_url: str) -> AsyncIterator[httpx.AsyncClient]:
+async def http(db_url: str) -> AsyncIterator[httpx.AsyncClient]:
     async with app_client(
         create_app(
-            settings_for(pg_url),
+            settings_for(db_url),
             steward=FakeSteward(),
             llm=FakeLLM(roles=[Role.NODE_EXPLAIN]).client(),
         )

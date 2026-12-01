@@ -31,6 +31,7 @@ dependencies = [
     # The lite-aicli hub (design §7.1): roles on the owner's subscription through `liteaicli connect`.
     # Imported only by banyan.main and banyan.api.aicli; pinned to the release wheel.
     "lite-aicli[hub]",
+    "aiosqlite>=0.20",
 ]
 
 [project.scripts]

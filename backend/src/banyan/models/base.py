@@ -1,17 +1,17 @@
 """Declarative base: every table has a UUIDv7 `id`, `created_at` and `updated_at` (design §4)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, Uuid, func
+from sqlalchemy import Enum, Uuid, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from banyan.ids import uuid7
+from banyan.models.types import UtcDateTime
+from banyan.storage.clock import utcnow
 
-
-def utcnow() -> datetime:
-    return datetime.now(UTC)
+__all__ = ["Base", "enum_column", "utcnow"]
 
 
 def enum_column(enum: type[StrEnum], name: str) -> Enum:
@@ -29,8 +29,8 @@ def enum_column(enum: type[StrEnum], name: str) -> Enum:
 class Base(DeclarativeBase):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), default=utcnow
+        UtcDateTime, server_default=func.now(), default=utcnow
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), default=utcnow, onupdate=utcnow
+        UtcDateTime, server_default=func.now(), default=utcnow, onupdate=utcnow
     )

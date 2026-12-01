@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -36,6 +36,7 @@ from banyan.models import (
     Topic,
     TopicStatus,
 )
+from banyan.models.base import utcnow
 from banyan.pipeline import record
 from banyan.pipeline.events import DoneEvent, ErrorEvent, Event
 from banyan.pipeline.run import run_ask
@@ -372,7 +373,7 @@ async def _keep_alive(rt: Runtime, message_id: uuid.UUID) -> None:
             await s.execute(
                 update(Message)
                 .where(Message.id == message_id, Message.status == MessageStatus.STREAMING)
-                .values(updated_at=func.now())
+                .values(updated_at=utcnow())
             )
             await s.commit()
 

@@ -1,9 +1,11 @@
 """Shared fixtures.
 
-Integration tests run against `BANYAN_TEST_DATABASE_URL` in the throwaway schema `banyan_test`,
-dropped before and after each test. Settings are always built with the env file switched off, so a
-test never depends on the developer's `.env` (KB testing-and-ci §14). Without the URL the run stops:
-there is no default database (KB testing-and-ci §8).
+Integration tests run against `BANYAN_TEST_DATABASE_URL`. PostgreSQL (server edition): the
+throwaway schema `banyan_test`, dropped before and after each test. SQLite (client edition): the URL
+only picks the dialect; each test gets a new database file under its `tmp_path`. Settings are
+always built with the env file switched off, so a test never depends on the developer's `.env`
+(KB testing-and-ci §14). Without the URL the run stops: there is no default database (KB
+testing-and-ci §8).
 """
 
 import asyncio
@@ -11,11 +13,11 @@ import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from alembic import command
 from fastapi import FastAPI
 from pydantic import Field
 from pydantic_ai import models
@@ -24,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.schema import DropSchema
 
-from banyan.cli import alembic_config
+from banyan.bootstrap import ensure_schema
 from banyan.config import DEFAULT_DB_SCHEMA, TEST_SCHEMA_SUFFIX, Settings
 from banyan.jobs.runner import run_one
 from banyan.llm import Role
@@ -32,7 +34,7 @@ from banyan.llm.fakes import FakeLLM
 from banyan.main import create_app
 from banyan.models import Base
 from banyan.steward import FakeSteward, StewardClient
-from banyan.storage.db import engine_scope, session_factory
+from banyan.storage.db import engine_scope, is_sqlite, session_factory
 from banyan.tools.web import Web
 from banyan.worker.context import WorkerContext
 from banyan.worker.handlers import handlers
@@ -53,9 +55,9 @@ class _TestTarget(BaseSettings):
 def require_test_database_url() -> str:
     url = _TestTarget().url
     if not url:
-        pytest.fail("BANYAN_TEST_DATABASE_URL is not set; integration tests need a PostgreSQL URL")
-    if not url.startswith("postgresql"):
-        pytest.fail("BANYAN_TEST_DATABASE_URL must be a PostgreSQL URL")
+        pytest.fail("BANYAN_TEST_DATABASE_URL is not set; integration tests need a database URL")
+    if not (url.startswith("postgresql") or url.startswith("sqlite+aiosqlite")):
+        pytest.fail("BANYAN_TEST_DATABASE_URL must be a PostgreSQL or sqlite+aiosqlite URL")
     return url
 
 
@@ -90,18 +92,22 @@ async def _drop_test_schema(url: str) -> None:
 
 
 @pytest.fixture
-async def pg_url() -> AsyncIterator[str]:
+async def db_url(tmp_path: Path) -> AsyncIterator[str]:
+    """The test database, empty: PostgreSQL's test schema dropped, or a new SQLite file."""
     url = require_test_database_url()
+    if is_sqlite(url):
+        yield f"sqlite+aiosqlite:///{tmp_path / 'banyan_test.db'}"
+        return
     await _drop_test_schema(url)
     yield url
     await _drop_test_schema(url)
 
 
 @pytest.fixture
-async def migrated_url(pg_url: str) -> str:
-    """The test schema migrated to head."""
-    await asyncio.to_thread(command.upgrade, alembic_config(pg_url, TEST_SCHEMA), "head")
-    return pg_url
+async def migrated_url(db_url: str) -> str:
+    """The test database at head (SQLite: created by `create_all` + stamp)."""
+    await asyncio.to_thread(ensure_schema, db_url, TEST_SCHEMA)
+    return db_url
 
 
 @pytest.fixture

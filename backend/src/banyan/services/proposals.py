@@ -8,11 +8,12 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import ARRAY, Text, bindparam, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from banyan.llm import CallContext, Role, RoleClient, UsageCollector
 from banyan.models import Branch, Feedback, Message, Node, Topic
+from banyan.models.base import utcnow
 from banyan.pipeline.record import save_usage
 from banyan.pipeline.sources import SourceText, wrap
 from banyan.prompts import render
@@ -158,13 +159,12 @@ async def expired_entries(
     """Which of these entries Banyan proposed from a web answer whose `valid_to` has passed
     (design §8.2). Entries other apps wrote are not Banyan's to expire."""
     async with sessions() as s:
-        rows = await s.scalars(
-            select(func.unnest(Message.proposed_entry_ids)).where(
-                Message.valid_to < func.now(),
-                Message.proposed_entry_ids.op("&&")(bindparam("ids", entry_ids, ARRAY(Text))),
-            )
+        # Only web answers have a valid_to (indexed), so the lists are few; intersected in Python
+        # instead of PostgreSQL's unnest and && so SQLite runs it too.
+        lists = await s.scalars(
+            select(Message.proposed_entry_ids).where(Message.valid_to < utcnow())
         )
-        return set(rows) & set(entry_ids)
+        return {entry for ids in lists for entry in ids} & set(entry_ids)
 
 
 async def _answer(s: AsyncSession, message_id: uuid.UUID) -> tuple[Message, Node, Topic]:

@@ -13,8 +13,9 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 
+from banyan.jobs.queue import PARKED
 from banyan.jobs.runner import Activity
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
@@ -57,7 +58,7 @@ def seconds_until(when: datetime) -> float:
 async def make_due(db: Sessions, job_id: uuid.UUID, **values: Any) -> None:
     async with db() as s:
         await s.execute(
-            update(Job).where(Job.id == job_id).values(run_after=text("now()"), **values)
+            update(Job).where(Job.id == job_id).values(run_after=datetime.now(UTC), **values)
         )
         await s.commit()
 
@@ -102,7 +103,7 @@ async def test_the_connector_coming_back_makes_the_paused_jobs_due_and_they_fini
     assert await run_next(c, [JobKind.NOTES_UPDATE.value]) == "pending"
     async with db() as s:  # another job waiting for another reason stays where it is
         other = Job(kind=JobKind.COLLECTION_ENSURE, idempotency_key="other", payload={},
-                    last_error="the run is not running", run_after=text("'infinity'"))  # fmt: skip
+                    last_error="the run is not running", run_after=PARKED)  # fmt: skip
         s.add(other)
         await s.commit()
     assert await run_next(c, [JobKind.NOTES_UPDATE.value]) is None  # paused, not due

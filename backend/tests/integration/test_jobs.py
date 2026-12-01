@@ -3,12 +3,14 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import text, update
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from banyan.jobs import Claimed, JobQueue, Permanent, RetryLater
+from banyan.jobs.queue import PARKED
 from banyan.jobs.runner import Activity, run_one, run_worker
 from banyan.models import Job, JobKind, JobStatus
 from tests.conftest import Sessions, rows
@@ -166,6 +168,36 @@ async def test_a_capped_kind_runs_at_most_that_many_at_once(db: Sessions) -> Non
     assert third is None  # n2 waits for n1
 
 
+async def test_a_cap_holds_when_claims_interleave_after_counting(
+    db: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Forces the race the cap lock exists for: both claims count the running jobs (none), then the
+    # first claims and commits while the second still waits; the second then picks the next job.
+    # Without the lock both start a capped job.
+    explain = JobKind.NODE_EXPLAIN.value
+    await add(db, "n1", explain)
+    await add(db, "n2", explain)
+    count = JobQueue._at_cap
+    waits = iter([0.1, 0.4])
+
+    async def count_then_yield(self: JobQueue, *args: Any) -> set[str]:
+        full = await count(self, *args)
+        await asyncio.sleep(next(waits, 0))
+        return full
+
+    monkeypatch.setattr(JobQueue, "_at_cap", count_then_yield)
+    got = await asyncio.gather(
+        *(queue(db, f"w{i}", lease_s=60).claim([explain], {explain: 1}) for i in range(2))
+    )
+    assert len([c for c in got if c is not None]) == 1
+
+
+async def test_a_parked_job_is_never_claimed(db: Sessions) -> None:
+    await add(db, "parked", run_after=PARKED)
+    assert await queue(db).claim([KIND]) is None
+    assert await queue(db).next_due_s([KIND]) is None
+
+
 async def test_kinds_without_a_handler_are_not_claimed(db: Sessions) -> None:
     await add(db, "p", JobKind.KB_PROPOSE.value)
     assert await queue(db).claim([KIND]) is None
@@ -297,10 +329,10 @@ async def test_next_due_reports_the_wait_until_a_job_is_claimable(db: Sessions) 
 
 
 async def test_a_paused_job_is_not_due(db: Sessions) -> None:
-    # A paused or over-budget run parks its jobs at run_after = infinity (design §4).
+    # A paused or over-budget run parks its jobs at run_after = PARKED (design §4).
     parked = await add(db, "parked")
     async with db() as s:
-        await s.execute(update(Job).where(Job.id == parked).values(run_after=text("'infinity'")))
+        await s.execute(update(Job).where(Job.id == parked).values(run_after=PARKED))
         await s.commit()
     assert await queue(db).next_due_s([KIND]) is None
 

@@ -8,9 +8,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from banyan.jobs import JobQueue
+from banyan.jobs.queue import PARKED
 from banyan.jobs.runner import run_one
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
@@ -336,16 +337,12 @@ async def test_pausing_parks_the_runs_jobs_and_resuming_wakes_them(
     run = (await api.post(f"/v1/topics/{topic_id}/generation-runs", json={})).json()
     await api.patch(f"/v1/generation-runs/{run['id']}", json={"action": "pause"})
     async with db() as s:
-        parked = await s.scalars(
-            select(func.isfinite(Job.run_after)).where(Job.kind == JobKind.NODE_EXPLAIN)
-        )
-        assert set(parked) == {False}  # run_after = infinity: never claimed, no polling
+        parked = await s.scalars(select(Job.run_after).where(Job.kind == JobKind.NODE_EXPLAIN))
+        assert set(parked) == {PARKED}  # never claimed, no polling
     await api.patch(f"/v1/generation-runs/{run['id']}", json={"action": "resume"})
     async with db() as s:
-        due = await s.scalars(
-            select(Job.run_after <= func.now()).where(Job.kind == JobKind.NODE_EXPLAIN)
-        )
-        assert set(due) == {True}
+        due = list(await s.scalars(select(Job.run_after).where(Job.kind == JobKind.NODE_EXPLAIN)))
+        assert len(due) == 2 and all(at <= datetime.now(UTC) for at in due)
 
 
 async def test_a_run_settles_when_its_last_node_dies_without_anyone_reading_it(
