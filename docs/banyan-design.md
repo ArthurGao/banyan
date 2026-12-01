@@ -1062,7 +1062,21 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     最终审查：Windows 无 `os.fchmod`、坏的 `banyan.env` / `roles.yaml` 报出文件名、实例锁、删掉 `BANYAN_EDITION` 后仍检查 Host 等都已修
     （先红后绿）。token 仍放在启动地址的片段里（owner 2026-12-01 选择维持现状），但不再打印到终端。测试里同一线程起两个 uvicorn 会把
     SIGTERM 留给已关闭的那个，sse-starlette 据此结束后面所有 SSE 流——测试里还原信号处理器
-- [ ] **C4 打包与三平台 CI**（PyInstaller onedir，四个产物，zip 解压即用）
+- [x] **C4 打包与三平台 CI**（计划 `docs/superpowers/plans/2026-12-01-client-c4-zip.md`；说明 `docs/client.md`）——代码与本机验收完成，
+  **四平台 CI 待首次推送后运行**
+  - `packaging/`：PyInstaller onedir（spec 排除 claude-agent-sdk 自带的 Claude Code，owner 2026-12-01：用户自己安装并登录 Claude Code，
+    lite-aicli 在 PATH 上找到它）、`build.py`（前端打进包内 `banyan/web`，产物 `banyan-<version>-<os>-<arch>.zip`）、`smoke.py`
+    （解压到带空格的目录：`selfcheck`、版本比对、fakes 启动、`/health`、`/v1/meta`、页面、第二次启动、停止与锁）
+  - `banyan version`、`banyan selfcheck`（包内 SQLite 的 FTS5 trigram、roles 模板、前端、全部模块可导入、全部 prompt 可编译、导出可渲染、
+    Claude driver）；双击（无参数）等于 `banyan start`
+  - `.github/workflows/client-build.yml`：macos-15（arm64）、macos-15-intel、windows-latest、ubuntu-22.04（glibc 2.35 的下限）构建并冒烟；
+    `client-v*` tag 先核对版本再发 Release（附 SHA256SUMS）；第三方 action 锁 SHA，默认只读权限
+  - 本机验收：macOS arm64 zip 67 MB，冒烟通过；解压后真实启动，PATH 上的 Claude Code 生成大纲（12 s，英文）
+  - **已知限制**：Windows 的 zip 能构建、能冒烟，但真实启动给出"暂不支持"并退出，等 lite-aicli 的 Windows driver；Codex / Gemini 等 lite-aicli A5
+  - **收尾记录**：/simplify 五处（冒烟用 dotenv 读 token、selfcheck 用知识库自己的 Index、PR 只在打包与依赖改动时跑四平台、`--no-dev`）。
+    Codex 三条都修（macos-14 已退役、冒烟的等待不受 readline 阻塞、版本比对）。最终审查：uvicorn 关闭后用原处理器重发信号，SIGTERM /
+    Windows 的 SIGBREAK（关闭控制台）会在 `finally` 之前结束进程——两者改为与 Ctrl-C 一样中断（先红后绿）；Windows 真实启动会在
+    lite-aicli 记录风险声明时崩溃（`O_NOFOLLOW`）——改为说明并退出；selfcheck 补上冒烟用 fakes 时碰不到的部分；Linux 改在 22.04 构建
 - [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
 
 ### 之后（v2 候选）

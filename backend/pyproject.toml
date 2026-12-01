@@ -55,6 +55,9 @@ contract = [
     "llm-steward[native]",
     "llm-steward-client[embedded]",
 ]
+packaging = [
+    "pyinstaller>=6",
+]
 
 [build-system]
 requires = ["uv_build>=0.10,<0.11"]

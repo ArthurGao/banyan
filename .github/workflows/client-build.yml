@@ -1,0 +1,94 @@
+name: client-build
+
+# The client edition's zip on each platform (design §14, C4): build it, then smoke-test the
+# extracted package the way a learner runs it (fake models, no Claude). A `client-v*` tag
+# publishes the four zips with their SHA-256 sums as a GitHub Release.
+on:
+  # Four builds (macOS minutes included) only when packaging or dependencies change; the code
+  # itself is tested by ci.yml on every PR. Run by hand (workflow_dispatch) before a release.
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/client-build.yml"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "frontend/package.json"
+      - "frontend/pnpm-lock.yaml"
+  workflow_dispatch:
+  push:
+    tags: ["client-v*"]
+
+# Read-only by default; only the release job may write (it uses first-party actions and gh only).
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-14 retired 2026-11-02. Linux on 22.04: PyInstaller output needs the build machine's glibc
+        # (2.35) or newer, so the oldest supported runner sets the floor.
+        runner: [macos-15, macos-15-intel, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6
+        with:
+          version: 10.34.7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: "0.10.8"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          cache-suffix: client-build
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: uv sync --locked --no-dev --group packaging
+        working-directory: backend
+      - name: Build the zip
+        run: uv run --no-sync python ../packaging/build.py
+        working-directory: backend
+      - name: Smoke-test the extracted package
+        shell: bash  # the glob, on Windows too
+        run: uv run --no-sync python ../packaging/smoke.py ../packaging/dist/*.zip
+        working-directory: backend
+      - uses: actions/upload-artifact@v5
+        with:
+          name: banyan-${{ matrix.runner }}
+          path: packaging/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/client-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag names the version the zips were built with
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/pyproject.toml | head -1)
+          test "$TAG" = "client-v$version" || { echo "tag $TAG but pyproject says $version"; exit 1; }
+      - uses: actions/download-artifact@v5
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd zips
+          sha256sum *.zip > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Banyan $TAG" \
+            --notes "Download the zip for your computer, unzip it and run banyan (docs/client.md)." \
+            *.zip SHA256SUMS

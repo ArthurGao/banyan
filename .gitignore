@@ -24,3 +24,8 @@ frontend/blob-report/
 
 # OS
 .DS_Store
+
+# Client edition build (packaging/build.py)
+packaging/build/
+packaging/dist/
+backend/src/banyan/web/

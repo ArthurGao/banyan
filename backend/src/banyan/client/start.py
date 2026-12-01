@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import secrets
+import signal
 import socket
 import sys
 import time
@@ -155,6 +156,10 @@ def _aicli_entrance(
 ) -> tuple[ASGIApp, Upstreams] | int:
     """lite-aicli for this start: its config from the roles, the notice, Claude Code's checks,
     then the entrance. An int is the exit code of a start that cannot go on."""
+    if _windows():
+        # lite-aicli's Claude driver and its notice file are POSIX-only for now (its Windows stage).
+        print("Not started: answering through Claude Code is not supported on Windows yet.")
+        return 1
     assert settings.roles_file is not None  # prepare() writes it
     config, state = home / "aicli" / "config.toml", home / "aicli" / "state"
     try:
@@ -224,7 +229,21 @@ def _start(home: Path, wanted: int | None, open_browser: bool) -> int:
     app = create_app(settings, aicli_local=entrance)
     url = f"{_base(port)}#token={settings.api_token.get_secret_value()}"
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    _interrupt_on_terminate()
     return asyncio.run(_serve(server, home, port, url, open_browser, upstreams))
+
+
+def _windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _interrupt_on_terminate() -> None:
+    """After a graceful shutdown uvicorn re-raises the signal with the handler it found. For SIGTERM
+    and Windows' SIGBREAK (a closed console) that is the default, which ends the process before
+    `finally` releases the lock file and closes lite-aicli; make them interrupt like Ctrl-C."""
+    for name in ("SIGTERM", "SIGBREAK"):
+        if (number := getattr(signal, name, None)) is not None:
+            signal.signal(number, signal.default_int_handler)
 
 
 def _first_error(exc: ValidationError) -> str:

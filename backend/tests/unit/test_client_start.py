@@ -113,3 +113,14 @@ def test_a_start_that_stops_early_leaves_no_token_behind(
     assert start.start(tmp_path, port=0, open_browser=False) == 1
     assert "BANYAN_AICLI_TOKEN" not in os.environ
     assert "BANYAN_AICLI_BASE_URL" not in os.environ
+
+
+def test_windows_says_claude_is_not_supported_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # lite-aicli cannot run Claude Code on Windows yet (its driver and its notice file are POSIX):
+    # a clear message, not a traceback after the learner accepts the notice.
+    monkeypatch.delenv("BANYAN_FAKES", raising=False)
+    monkeypatch.setattr(start, "_windows", lambda: True)
+    assert start.start(tmp_path, port=0, open_browser=False) == 1
+    assert "Windows" in capsys.readouterr().out

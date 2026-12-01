@@ -21,6 +21,39 @@ def serve(host: str = "127.0.0.1", port: int = 8800, reload: bool = False) -> No
 
 
 @app.command()
+def version() -> None:
+    """Print this build's version."""
+    import importlib.metadata
+
+    typer.echo(importlib.metadata.version("banyan"))
+
+
+@app.command()
+def selfcheck() -> None:
+    """Check that this build carries what `banyan start` needs (the packaged client edition)."""
+    from banyan.client.selfcheck import run
+
+    checks, notes = run()
+    for line in notes:
+        typer.echo(f"  {line}")
+    for name, ok in checks.items():
+        typer.echo(f"{name}: {'ok' if ok else 'missing'}")
+    raise typer.Exit(0 if all(checks.values()) else 1)
+
+
+def packaged_args(argv: list[str]) -> list[str]:
+    """The packaged build is started by a double-click, with no arguments: that means `start`."""
+    return argv or ["start"]
+
+
+def packaged_main() -> None:
+    """Entry point of the packaged client edition (packaging/entry.py)."""
+    import sys
+
+    app(args=packaged_args(sys.argv[1:]), prog_name="banyan")
+
+
+@app.command()
 def start(
     port: int | None = typer.Option(None, help="Default: 8800, or the next free port; 0: any"),
     browser: bool = typer.Option(True, help="Open the browser once Banyan is up"),

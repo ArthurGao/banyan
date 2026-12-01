@@ -55,3 +55,21 @@ def test_first_start_second_start_and_stop(tmp_path: Path) -> None:
         first.send_signal(signal.SIGINT)
         first.wait(timeout=30)
     assert not (home / "banyan.lock").exists()
+
+
+def test_a_terminate_signal_still_cleans_up(tmp_path: Path) -> None:
+    # uvicorn re-raises the signal with the original handler after its graceful shutdown; for
+    # SIGTERM (and Windows' SIGBREAK, a closed console) that is the default: the process would end
+    # before `finally` removed the lock file and closed lite-aicli.
+    home = tmp_path / "home"
+    server = subprocess.Popen(
+        [BANYAN, "start", "--no-browser", "--port", "0"], cwd=tmp_path, env=_env(home),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )  # fmt: skip
+    assert server.stdout is not None
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline and not ADDRESS.search(server.stdout.readline()):
+        pass
+    server.send_signal(signal.SIGTERM)
+    server.wait(timeout=30)
+    assert not (home / "banyan.lock").exists()

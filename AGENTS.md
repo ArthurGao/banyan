@@ -53,7 +53,8 @@ deployment (only `notes.update` and `node.explain` through the connector) is not
 **Client edition in progress (design §12 C0–C4, §14; owner 2026-12-01)**: a zip people download, unzip and run, on
 SQLite, a local Markdown knowledge base and the CLIs they are signed in to. C0 (spike) and C1 (the backend on SQLite as
 well as PostgreSQL), C2 (the local Markdown knowledge base behind `BANYAN_KNOWLEDGE_DIR`) and C3 (`banyan start`)
-are done; tests pick the dialect from `BANYAN_TEST_DATABASE_URL`. Next: C4 (the zip on three platforms).
+and C4 (the zip, `packaging/`; CI on four runners after the first push) are done; tests pick the dialect from
+`BANYAN_TEST_DATABASE_URL`. Open: lite-aicli's Windows driver and its Codex / Gemini drivers.
 
 ## Non-negotiable rules
 
