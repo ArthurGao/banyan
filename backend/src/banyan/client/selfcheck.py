@@ -5,6 +5,7 @@ asks a question."""
 import importlib
 import pkgutil
 import sqlite3
+import sys
 import tempfile
 from datetime import UTC, datetime
 from importlib import resources
@@ -15,6 +16,9 @@ from jinja2 import Environment, TemplateError
 from banyan.client import start as client_start
 from banyan.client.home import ROLES_FILE
 
+# Windows: lite-aicli cannot be imported there yet (fcntl at import); its checks are skipped and the
+# start says so (banyan.client.start). Module-level, so a test can set it.
+WINDOWS = sys.platform == "win32"
 # lite-aicli's parts the client edition uses (its connector and hub need extras it does not ship).
 LITE_AICLI_USED = (
     "lite_aicli.local", "lite_aicli.upstreams", "lite_aicli.drivers", "lite_aicli.doctor",
@@ -31,7 +35,7 @@ def run() -> tuple[dict[str, bool], list[str]]:
         "modules": _imports_all(notes),
         "prompts": _prompts_compile(notes),
         "export": _export_renders(notes),
-        "claude driver": _claude_driver(),
+        "claude driver": True if WINDOWS else _claude_driver(),
     }
     return checks, notes
 
@@ -48,16 +52,19 @@ def _trigram() -> bool:
 
 
 def _imports_all(notes: list[str]) -> bool:
-    import lite_aicli
-
     import banyan
 
     names = [m.name for m in pkgutil.walk_packages(banyan.__path__, "banyan.")]
-    names += [
-        m.name
-        for m in pkgutil.walk_packages(lite_aicli.__path__, "lite_aicli.")
-        if m.name.startswith(LITE_AICLI_USED)
-    ]
+    if WINDOWS:
+        notes.append("lite-aicli: not on Windows yet (answers through Claude Code need it)")
+    else:
+        import lite_aicli
+
+        names += [
+            m.name
+            for m in pkgutil.walk_packages(lite_aicli.__path__, "lite_aicli.")
+            if m.name.startswith(LITE_AICLI_USED)
+        ]
     ok = True
     for name in names:
         try:

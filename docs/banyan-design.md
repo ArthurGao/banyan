@@ -1069,10 +1069,12 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     （解压到带空格的目录：`selfcheck`、版本比对、fakes 启动、`/health`、`/v1/meta`、页面、第二次启动、停止与锁）
   - `banyan version`、`banyan selfcheck`（包内 SQLite 的 FTS5 trigram、roles 模板、前端、全部模块可导入、全部 prompt 可编译、导出可渲染、
     Claude driver）；双击（无参数）等于 `banyan start`
-  - `.github/workflows/client-build.yml`：macos-15（arm64）、macos-15-intel、windows-latest、ubuntu-22.04（glibc 2.35 的下限）构建并冒烟；
+  - `.github/workflows/client-build.yml`：macos-15（Apple 芯片）、windows-latest、ubuntu-22.04（glibc 2.35 的下限）构建并冒烟——**不提供
+    Intel Mac**（owner 2026-12-01：cryptography 自 49.0 起没有 macOS x86_64 wheel，源码构建后与打包的 OpenSSL 冲突）；
     `client-v*` tag 先核对版本再发 Release（附 SHA256SUMS）；第三方 action 锁 SHA，默认只读权限
   - 本机验收：macOS arm64 zip 67 MB，冒烟通过；解压后真实启动，PATH 上的 Claude Code 生成大纲（12 s，英文）
-  - **已知限制**：Windows 的 zip 能构建、能冒烟，但真实启动给出"暂不支持"并退出，等 lite-aicli 的 Windows driver；Codex / Gemini 等 lite-aicli A5
+  - **已知限制**：Windows 的 zip 能构建、能冒烟，但真实启动给出"暂不支持"并退出，等 lite-aicli 的 Windows driver（lite-aicli 在 import 时就要
+    `fcntl`，所以 Banyan 只在用到时才 import 它）；Codex / Gemini 等 lite-aicli A5
   - **收尾记录**：/simplify 五处（冒烟用 dotenv 读 token、selfcheck 用知识库自己的 Index、PR 只在打包与依赖改动时跑四平台、`--no-dev`）。
     Codex 三条都修（macos-14 已退役、冒烟的等待不受 readline 阻塞、版本比对）。最终审查：uvicorn 关闭后用原处理器重发信号，SIGTERM /
     Windows 的 SIGBREAK（关闭控制台）会在 `finally` 之前结束进程——两者改为与 Ctrl-C 一样中断（先红后绿）；Windows 真实启动会在

@@ -3,6 +3,8 @@
 needs (FTS5 trigram in its SQLite, the roles template, the frontend)."""
 
 import importlib.metadata
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,3 +47,27 @@ def test_selfcheck_fails_without_the_frontend(monkeypatch: pytest.MonkeyPatch) -
     result = CliRunner().invoke(cli.app, ["selfcheck"])
     assert result.exit_code == 1
     assert "frontend: missing" in result.output
+
+
+def test_banyan_loads_where_lite_aicli_cannot(tmp_path: Path) -> None:
+    # lite-aicli imports fcntl at module level, so on Windows it cannot be imported at all. Banyan
+    # must still load, start with fake models and run selfcheck there (lite-aicli only when used).
+    script = """
+import sys
+class NoLiteAicli:
+    def find_spec(self, name, path, target=None):
+        if name == "lite_aicli" or name.startswith("lite_aicli."):
+            raise ImportError("lite_aicli is not available here (as on Windows)")
+sys.meta_path.insert(0, NoLiteAicli())
+import banyan.main, banyan.client.start, banyan.client.aicli, banyan.cli
+from banyan.client import selfcheck
+selfcheck.WINDOWS = True
+checks, notes = selfcheck.run()
+assert checks["claude driver"] is True, notes  # not available yet on Windows: skipped, not failed
+assert checks["modules"] is True, notes
+print("ok")
+"""
+    command = [sys.executable, "-c", script]
+    run = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert run.stdout.strip().endswith("ok")

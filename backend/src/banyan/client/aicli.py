@@ -4,10 +4,8 @@ inside Banyan at /_aicli."""
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from lite_aicli.local.server import create_app as entrance_app
-from lite_aicli.upstreams.config import load
-from lite_aicli.upstreams.layer import Upstreams
 from starlette.applications import Starlette
 
 from banyan.client.home import write_private
@@ -40,10 +38,18 @@ def write_config(path: Path, models: tuple[str, ...]) -> None:
     write_private(path, text)
 
 
+if TYPE_CHECKING:  # lite_aicli is imported when used: it is POSIX-only (fcntl at import)
+    from lite_aicli.upstreams.layer import Upstreams
+
+
 def local_app(
     config: Path, state_dir: Path, *, port: int, token: str
-) -> tuple[Starlette, Upstreams]:
+) -> tuple[Starlette, "Upstreams"]:
     """lite-aicli's OpenAI-compatible entrance over the configured upstreams, for the port Banyan
     serves on (its Host check names it). The caller mounts the app and closes the upstreams."""
+    from lite_aicli.local.server import create_app as entrance_app
+    from lite_aicli.upstreams.config import load
+    from lite_aicli.upstreams.layer import Upstreams
+
     upstreams = Upstreams(load(config), state_dir=state_dir)
     return entrance_app(upstreams, port=port, local_token=token), upstreams

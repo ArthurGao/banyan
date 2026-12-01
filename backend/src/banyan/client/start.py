@@ -19,12 +19,10 @@ import webbrowser
 from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import uvicorn
 import yaml
-from lite_aicli.doctor import Check, run_checks
-from lite_aicli.upstreams import notice
-from lite_aicli.upstreams.layer import Upstreams
 from pydantic import ValidationError
 from starlette.types import ASGIApp
 
@@ -37,6 +35,9 @@ from banyan.main import create_app
 
 LOCK_FILE = "banyan.lock"  # the running instance's port, for a second start
 INSTANCE_FILE = "banyan.instance"  # held locked by the running instance
+if TYPE_CHECKING:  # lite_aicli is imported when used: it is POSIX-only (fcntl at import)
+    from lite_aicli.upstreams.layer import Upstreams
+
 AICLI_ENV = ("BANYAN_AICLI_BASE_URL", "BANYAN_AICLI_TOKEN")
 FIRST_PORT, PORT_TRIES = 8800, 10
 _LOGIN = (
@@ -49,10 +50,14 @@ def problems(
     state_dir: Path,
     *,
     environ: Mapping[str, str],
-    run: Callable[..., list[Check]] = run_checks,
+    run: Callable[..., list[Any]] | None = None,
 ) -> tuple[list[str], list[str]]:
     """lite-aicli's own checks, as (what stops the start, what is only worth saying). The risk
     notice is asked about before (`accept_notice`), so it is not repeated here."""
+    if run is None:
+        from lite_aicli.doctor import run_checks
+
+        run = run_checks
     fails: list[str] = []
     warns: list[str] = []
     for check in run(config, environ=environ, state_dir=state_dir):
@@ -65,6 +70,8 @@ def problems(
 
 def accept_notice(state_dir: Path, ask: Callable[[str], str]) -> bool:
     """lite-aicli's risk notice, shown once, recorded where `liteaicli accept-risk` records it."""
+    from lite_aicli.upstreams import notice
+
     if notice.accepted_on(state_dir) is not None:
         return True
     try:
@@ -153,7 +160,7 @@ def _base(port: int) -> str:
 
 def _aicli_entrance(
     home: Path, settings: Settings, port: int, token: str
-) -> tuple[ASGIApp, Upstreams] | int:
+) -> "tuple[ASGIApp, Upstreams] | int":
     """lite-aicli for this start: its config from the roles, the notice, Claude Code's checks,
     then the entrance. An int is the exit code of a start that cannot go on."""
     if _windows():
@@ -258,7 +265,7 @@ async def _serve(
     port: int,
     url: str,
     open_browser: bool,
-    upstreams: Upstreams | None,
+    upstreams: "Upstreams | None",
 ) -> int:
     lock = home / LOCK_FILE
     serving = asyncio.create_task(server.serve())

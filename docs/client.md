@@ -23,8 +23,7 @@ From the release page, take the zip for your computer:
 
 | Computer | File |
 |---|---|
-| Mac with Apple silicon (M1 and later) | `banyan-<version>-macos-arm64.zip` |
-| Mac with Intel | `banyan-<version>-macos-x64.zip` |
+| Mac with Apple silicon (M1 and later; Intel Macs are not supported) | `banyan-<version>-macos-arm64.zip` |
 | Windows | `banyan-<version>-windows-x64.zip` |
 | Linux (glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+) | `banyan-<version>-linux-x64.zip` |
 
@@ -71,7 +70,7 @@ Banyan 通过官方的 Claude Code 使用你自己的订阅（Pro 或 Max）。�
 
 ### 2. 下载并解压
 
-在 Release 页面下载适合你电脑的 zip（见上表：Apple 芯片的 Mac 用 `macos-arm64`，Intel 的 Mac 用 `macos-x64`，Windows 用
+在 Release 页面下载适合你电脑的 zip（见上表：Apple 芯片的 Mac 用 `macos-arm64`（不支持 Intel 的 Mac），Windows 用
 `windows-x64`，Linux 用 `linux-x64`，需要 glibc 2.35 以上，即 Ubuntu 22.04+、Debian 12+），可以用 `SHA256SUMS` 校验，然后解压到任意位置，得到一个 `banyan` 文件夹。
 
 ### 3. 启动
