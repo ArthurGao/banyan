@@ -182,3 +182,43 @@ def test_a_start_that_stops_early_leaves_no_token_behind(
     assert start.start(tmp_path, port=0, open_browser=False) == 1
     assert "BANYAN_AICLI_TOKEN" not in os.environ
     assert "BANYAN_AICLI_BASE_URL" not in os.environ
+
+
+def test_background_jobs_leave_a_slot_for_the_learner() -> None:
+    # lite-aicli runs at most MAX_CONCURRENCY calls per CLI and answers `busy` past that. Found in
+    # the Codex acceptance (2026-12-02): right after an explanation, notes and a KB draft held both
+    # slots and the learner's question was refused. The worker runs one job fewer.
+    from banyan.client.aicli import MAX_CONCURRENCY
+    from banyan.config import Settings
+
+    base = Settings(_env_file=None, api_token="x" * 32, database_url="sqlite+aiosqlite:///u")
+    assert (base.worker_slots, base.bulk_concurrency) == (4, 2)  # the server edition's defaults
+
+    client = start.client_settings(base)
+
+    assert client.worker_slots == MAX_CONCURRENCY - 1
+    assert client.bulk_concurrency <= client.worker_slots
+    lower = start.client_settings(base.model_copy(update={"worker_slots": 1}))
+    assert lower.worker_slots == 1  # a lower value from banyan.env is kept
+
+
+def test_banyan_start_runs_the_app_with_the_reserved_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from banyan.client.aicli import MAX_CONCURRENCY
+
+    seen: list[Any] = []
+
+    class Stop(Exception):
+        pass
+
+    def capture(settings: Any, **kwargs: Any) -> Any:
+        seen.append(settings)
+        raise Stop
+
+    monkeypatch.setenv("BANYAN_FAKES", "true")  # no CLI: the start goes straight to the app
+    monkeypatch.setattr(start, "create_app", capture)
+    with pytest.raises(Stop):
+        start.start(tmp_path, port=0, open_browser=False)
+
+    assert seen[0].worker_slots == MAX_CONCURRENCY - 1
