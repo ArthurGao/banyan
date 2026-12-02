@@ -51,9 +51,9 @@ connector is offline spends no attempt and resumes when it reconnects. Accepted 
 deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
 
 **Client edition (design §12 C0–C5, §14; owner 2026-12-01)**: a zip people download, unzip and run, on SQLite, a
-local Markdown knowledge base and the CLIs they are signed in to — Claude Code, Codex or Gemini CLI, chosen on the
-settings page (C5; Gemini with a warning). C0–C5 are done; lite-aicli v0.3.0 brings Windows and the Codex / Gemini
-drivers. Tests pick the dialect from `BANYAN_TEST_DATABASE_URL`.
+local Markdown knowledge base and the CLIs they are signed in to — Claude Code, Codex or Antigravity CLI (Gemini),
+chosen on the settings page (C5; Gemini with a warning: Antigravity's terms forbid this use). C0–C5 are done; lite-aicli
+v0.3.1 brings Windows and the Codex / Gemini (Antigravity) drivers. Tests pick the dialect from `BANYAN_TEST_DATABASE_URL`.
 
 ## Non-negotiable rules
 

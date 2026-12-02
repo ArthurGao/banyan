@@ -19,8 +19,8 @@ from tests.conftest import API_TOKEN, app_client, settings_for
 READY = [
     Check("claude: claude login", "ok", "logged in"),
     Check("codex: codex CLI", "fail", "not found on PATH: install it and sign in"),
-    Check("gemini: gemini login", "ok", "signed in with Google"),
-    Check("gemini: Google terms", "warn", "Google's terms forbid this use"),
+    Check("gemini: agy login", "ok", "signed in with Google"),
+    Check("gemini: Antigravity terms", "warn", "Antigravity's terms forbid this use"),
 ]
 
 
@@ -71,6 +71,8 @@ async def test_the_page_lists_each_cli_and_the_choice(migrated_url: str, tmp_pat
     assert options["codex"]["ready"] is False
     assert options["codex"]["problems"] == ["not found on PATH: install it and sign in"]
     assert "suspended" in options["gemini"]["warning"]
+    assert "Antigravity" in options["gemini"]["warning"]  # Gemini runs through Antigravity CLI
+    assert "Gemini CLI" not in options["gemini"]["warning"]
 
 
 async def test_gemini_asks_first_then_switches_every_role(
@@ -94,7 +96,7 @@ async def test_gemini_asks_first_then_switches_every_role(
         "gemini",
         True,
     )
-    assert client.provenance(Role.ANSWER_COMPOSE) == "answer.compose:aicli:gemini-2.5-pro"
+    assert client.provenance(Role.ANSWER_COMPOSE) == "answer.compose:aicli:gemini-4-hydrogen-high"
 
 
 async def test_a_cli_that_is_not_ready_cannot_be_chosen(migrated_url: str, tmp_path: Path) -> None:

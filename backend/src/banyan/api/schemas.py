@@ -372,7 +372,9 @@ class CliOptionOut(BaseModel):
     cheap_model: str = Field(description="Judges, notes and drafts")
     ready: bool = Field(description="Installed and signed in to the subscription")
     problems: list[str] = Field(description="Why it is not ready, as the CLI's checks say")
-    warning: str | None = Field(description="Shown before choosing it (Gemini: Google's terms)")
+    warning: str | None = Field(
+        description="Shown before choosing it (Gemini: Antigravity's terms)"
+    )
 
 
 class LlmChoiceOut(BaseModel):
@@ -384,5 +386,6 @@ class LlmChoiceOut(BaseModel):
 class LlmChoiceIn(BaseModel):
     cli: Cli
     accept_gemini_warning: bool = Field(
-        default=False, description="The learner accepted Google's risk (needed once for Gemini)"
+        default=False,
+        description="The learner accepted Antigravity's risk (needed once for Gemini)",
     )

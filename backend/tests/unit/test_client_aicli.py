@@ -54,3 +54,11 @@ def test_the_claude_driver_ships_with_banyan() -> None:
     # stops at "claude extra not installed" (found in the owner's acceptance, 2026-12-01).
     import claude_agent_sdk  # noqa: F401
     import lite_aicli.drivers.claude  # noqa: F401
+
+
+def test_the_pinned_lite_aicli_runs_gemini_through_antigravity_cli() -> None:
+    # Gemini CLI no longer serves personal accounts; lite-aicli 0.3.1's `gemini` driver runs `agy`,
+    # which the models in models.yaml and the warning name (design §12, 2026-12-02).
+    from lite_aicli.drivers.headless.clis import HEADLESS_CLIS
+
+    assert HEADLESS_CLIS["gemini"].binary == "agy"

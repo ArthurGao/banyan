@@ -1099,6 +1099,19 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     放进同一张表（切换是一次赋值）、`models.yaml` 只由 `prepare` 写；没采纳：缓存可用性（会过期，切换时本来就重查）。Codex 六条：lite-aicli
     自己的配置失败时所有 CLI 都不可用；手改选 Gemini 不能绕过警告；GET 与 PUT 共用锁；补了"运行中的调用切换后仍用原模型"和三种 CLI
     的启动测试；钉 lite-aicli 0.3.0（本阶段最后一步）
+- [x] **Gemini 改走 Antigravity CLI**（2026-12-02，lite-aicli 0.3.1，Banyan client 0.2.2）：用 owner 的账号真实测试时，Google 已拒绝个人账号
+  通过 Gemini CLI 调用（2026-06-18 起："This client is no longer supported for Gemini Code Assist for individuals"），后继是
+  Antigravity CLI（`agy`）。Antigravity 条款 §6 明确禁止把它当"raw model proxy / inference backend"给别的软件用，违规可停 Antigravity
+  使用权（不影响 Google 账号）；owner 知情后仍决定做，driver 名仍是 `gemini`（设置页、`llm.json`、API 都不变）
+  - `models.yaml` 模板：Gemini `gemini-4-hydrogen-high`/`gemini-4-hydrogen-low`（免费档只有 Hydrogen）；已安装的数据文件夹里，**只把 0.2.x
+    原样发出的那一行**换掉（`home.RETIRED_LINES`），学习者改过的行不动
+  - 警告改成 Antigravity 的条款；`llm.json` 记下接受的是哪一版警告（`gemini_warning: antigravity-terms`），0.2.x 接受的旧警告不算数，
+    选 Gemini 要再确认一次；lite-aicli 的风险声明升到第 3 版，启动时会再问一次
+  - 验收：lite-aicli 真实跑 agy（`gemini-4-hydrogen-low`）：普通回答、工具调用、JSON schema、流式各 6–10 s；让模型跑 `ls /` 被拒且整次
+    回复作废（不是每个工具都能被禁：`search_web` 照跑，所以第一个工具步骤就停掉整次运行）；doctor 用与运行相同的私有 home 检查登录
+  - Banyan 真实验收（源码启动，owner 的免费档）：设置页切到 Gemini 先 409 警告、接受后 `llm.json` 记下警告 id；大纲 19 s、讲解 44 s、提问 164 s
+    （source `llm`），强/弱模型各在其位。**但 11 次角色调用里 3 次撞 60 s 的 `role_timeout`**（重试都成功；后台任务自动重试），Codex 稳定在
+    5–25 s——像是免费档的限速，原因从这边测不出来。待定：Gemini 是否给更长的 `role_timeout`
 
 ### 之后（v2 候选）
 
@@ -1145,6 +1158,8 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
 - **Server 版**不变：PostgreSQL + llm-steward + 部署在 VM / 本机（§12 B6、A4）。
 - **Client 版**：下载对应平台的 zip（PyInstaller onedir，不需要 Python / uv / Docker / Postgres / Ollama），解压运行，浏览器打开
   `localhost`。数据库用 SQLite；知识库是本地 Markdown（每条一个 `.md`，SQLite FTS5 trigram 索引），实现同一个 `StewardClient`
-  Protocol，pipeline 不变；模型只经本机登录的 CLI（Claude Code、Codex、Gemini CLI）走 lite-aicli 的本地入口，不用 API key；
+  Protocol，pipeline 不变；模型只经本机登录的 CLI（Claude Code、Codex，Gemini 经 Antigravity CLI `agy`——Google 已停止个人账号用
+  Gemini CLI，§12 2026-12-02）走 lite-aicli 的本地入口，不用 API key；Gemini 默认 `gemini-4-hydrogen-high`/`-low`，选它前警告
+  Antigravity 条款禁止这种用法、可能停用其使用权；
   DeepSeek 暂不做；macOS、Windows、Linux 三平台。记忆只做手动与置顶。两种形态不混搭。
 - 规则 1 已改写（C2）：知识只经 `StewardClient` Protocol——server 版是 steward，client 版是本地 Markdown（§8 开头）。

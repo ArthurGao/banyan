@@ -16,16 +16,16 @@ sign in once in a terminal; Banyan never sees your credentials.
 |---|---|---|
 | Claude (Pro or Max) | Claude Code: <https://claude.com/claude-code> (on Windows use its native installer) | run `claude`, type `/login` |
 | ChatGPT (Plus, Pro, …) | Codex: `npm install -g @openai/codex` | `codex login`, choose ChatGPT |
-| Gemini | Gemini CLI: `npm install -g @google/gemini-cli` | run `gemini`, choose Sign in with Google |
+| Gemini | Antigravity CLI: `curl -fsSL https://antigravity.google/cli/install.sh \| bash` (Google retired Gemini CLI for personal accounts) | run `agy`, sign in with Google |
 
 > Your subscription, your risk: the vendors' terms restrict products that run on consumer
 > subscriptions, and heavy use may be rate-limited. Banyan shows this notice once and asks you to
-> accept it. **Gemini: Google's terms say that using Gemini CLI's sign-in from other software is a
-> violation, and Google has suspended accounts for it.** Banyan asks again before you choose Gemini.
+> accept it. **Gemini: Antigravity's terms forbid using it as a model backend for other software, which
+> is what Banyan does; Google may suspend your Antigravity access for it.** Banyan asks again before you choose Gemini.
 
 ### 2. Download and unzip
 
-From the release page, take the zip for your computer:
+From the [latest release](https://github.com/ArthurGao/banyan/releases/latest), take the zip for your computer:
 
 | Computer | File |
 |---|---|
@@ -43,8 +43,8 @@ The builds are not signed yet, so the first time:
 
 - **macOS**: run `xattr -dr com.apple.quarantine banyan` in the folder that holds it (this clears every
   file at once; *System Settings → Privacy & Security → Open Anyway* would ask again for each library).
-- **Windows**: not usable yet. The zip builds, but answering through Claude Code needs lite-aicli's
-  Windows support; until then `banyan start` stops with a message saying so.
+- **Windows**: double-click `banyan.exe`. SmartScreen warns about an unsigned program: choose
+  *More info → Run anyway*.
 
 The first start shows the notice (type `y`), checks that Claude Code is signed in, and opens your
 browser, already signed in. Keep the terminal window open while you study; press Ctrl-C there to stop.
@@ -82,14 +82,14 @@ Banyan 通过厂商官方的命令行工具使用你自己的订阅。装一个�
 |---|---|---|
 | Claude（Pro 或 Max） | Claude Code：<https://claude.com/claude-code>（Windows 用它的原生安装包） | 运行 `claude`，输入 `/login` |
 | ChatGPT（Plus、Pro 等） | Codex：`npm install -g @openai/codex` | `codex login`，选 ChatGPT |
-| Gemini | Gemini CLI：`npm install -g @google/gemini-cli` | 运行 `gemini`，选 Sign in with Google |
+| Gemini | Antigravity CLI：`curl -fsSL https://antigravity.google/cli/install.sh \| bash`（Google 已停止个人账号使用 Gemini CLI） | 运行 `agy`，用 Google 登录 |
 
 > 订阅是你的，风险也是你的：厂商条款限制在个人订阅上运行的产品，用得多可能被限流。Banyan 第一次启动时会显示这段说明，
-> 由你确认。**Gemini：Google 条款说用其他软件使用 Gemini CLI 的登录属于违规，已有账号因此被封。**选 Gemini 前 Banyan 会再问一次。
+> 由你确认。**Gemini：Antigravity 的条款禁止把它当作其他软件的模型后端，Banyan 正是这样用的；Google 可能因此停用你的 Antigravity。**选 Gemini 前 Banyan 会再问一次。
 
 ### 2. 下载并解压
 
-在 Release 页面下载适合你电脑的 zip（见上表：Apple 芯片的 Mac 用 `macos-arm64`（不支持 Intel 的 Mac），Windows 用
+在[最新 Release](https://github.com/ArthurGao/banyan/releases/latest) 页面下载适合你电脑的 zip（见上表：Apple 芯片的 Mac 用 `macos-arm64`（不支持 Intel 的 Mac），Windows 用
 `windows-x64`，Linux 用 `linux-x64`，需要 glibc 2.35 以上，即 Ubuntu 22.04+、Debian 12+），可以用 `SHA256SUMS` 校验，然后解压到任意位置，得到一个 `banyan` 文件夹。
 
 ### 3. 启动
@@ -99,7 +99,7 @@ macOS 上打开 `banyan` 文件夹双击 `banyan`；Linux 上请在终端运行 
 
 - **macOS**：在它所在的目录运行 `xattr -dr com.apple.quarantine banyan`（一次放行所有文件；"系统设置 → 隐私与安全性 → 仍要打开"
   会对每个库再问一遍）。
-- **Windows**：暂时还不能用。zip 能构建，但经 Claude Code 回答要等 lite-aicli 支持 Windows；在那之前 `banyan start` 会给出提示并退出。
+- **Windows**：双击 `banyan.exe`。SmartScreen 会提示未签名的程序：点"更多信息 → 仍要运行"。
 
 第一次启动会显示风险说明（输入 `y`），检查 Claude Code 是否已登录，然后自动打开浏览器并已登录。学习时保持终端窗口开着，在那里按
 Ctrl-C 停止。Banyan 已在运行时再次启动只会打开浏览器。

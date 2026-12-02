@@ -22,8 +22,8 @@ READY = [
     Check("codex: codex CLI", "ok", "/bin/codex"),
     Check("codex: codex login", "ok", "signed in with ChatGPT"),
     Check("gemini: gemini CLI", "ok", "/bin/gemini"),
-    Check("gemini: gemini login", "ok", "signed in with Google"),
-    Check("gemini: Google terms", "warn", "Google's terms forbid this use"),
+    Check("gemini: agy login", "ok", "signed in with Google"),
+    Check("gemini: Antigravity terms", "warn", "Antigravity's terms forbid this use"),
 ]
 
 
@@ -89,7 +89,7 @@ async def test_gemini_needs_the_warning_accepted_once(tmp_path: Path) -> None:
 
     view = await choice.choose("gemini", accept_gemini_warning=True)
     assert (view.chosen, view.gemini_warning_accepted) == ("gemini", True)
-    assert client.provenance(Role.NOTES_UPDATE) == "notes.update:aicli:gemini-2.5-flash"
+    assert client.provenance(Role.NOTES_UPDATE) == "notes.update:aicli:gemini-4-hydrogen-low"
     assert llm.read_choice(tmp_path) == llm.Choice("gemini", "2026-12-01")
 
     await choice.choose("claude", accept_gemini_warning=False)

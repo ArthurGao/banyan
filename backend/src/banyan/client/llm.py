@@ -1,5 +1,5 @@
 """Which signed-in AI CLI answers in the client edition (design §14, C5): Claude (Claude Code),
-ChatGPT (Codex) or Gemini (Gemini CLI), one choice for every role.
+ChatGPT (Codex) or Gemini (Antigravity CLI), one choice for every role.
 
 `models.yaml` in the data folder names each CLI's strong and cheap model (copied from this package
 once, edited by hand, never rewritten); `llm.json` holds the learner's choice (written by Banyan).
@@ -51,7 +51,18 @@ class Pair:
 @dataclass(frozen=True)
 class Choice:
     cli: Cli
-    gemini_warning_accepted: str | None  # the date the learner accepted Google's risk
+    gemini_warning_accepted: str | None  # the date the learner accepted GEMINI_WARNING_ID's risk
+
+
+# Shown before Gemini is chosen, and which warning an acceptance was for: a new text gets a new id,
+# so the learner is asked again. 0.2.x warned about Gemini CLI and the Google account (stored
+# without an id); Gemini now runs through Antigravity CLI, whose terms differ.
+GEMINI_WARNING = (
+    "Gemini runs through Antigravity CLI, whose terms forbid using it as a model backend for "
+    "other software, which is what Banyan does; your Antigravity access may be suspended for it "
+    "(your Google account is not affected). Choose Gemini only if you accept that."
+)
+GEMINI_WARNING_ID = "antigravity-terms"
 
 
 def load_models(home: Path) -> dict[Cli, Pair]:
@@ -96,14 +107,20 @@ def read_choice(home: Path) -> Choice:
     if not isinstance(raw, dict) or raw.get("cli") not in CLIS:
         return Choice("claude", None)
     accepted = raw.get("gemini_warning_accepted")
-    accepted = accepted if isinstance(accepted, str) else None
+    current = raw.get("gemini_warning") == GEMINI_WARNING_ID
+    accepted = accepted if isinstance(accepted, str) and current else None
     if raw["cli"] == "gemini" and accepted is None:  # chosen by hand: the warning was not seen
         return Choice("claude", None)
     return Choice(raw["cli"], accepted)
 
 
 def write_choice(home: Path, choice: Choice) -> None:
-    body = {"cli": choice.cli, "gemini_warning_accepted": choice.gemini_warning_accepted}
+    body: dict[str, str | None] = {
+        "cli": choice.cli,
+        "gemini_warning_accepted": choice.gemini_warning_accepted,
+    }
+    if choice.gemini_warning_accepted is not None:
+        body["gemini_warning"] = GEMINI_WARNING_ID
     write_private(home / CHOICE_FILE, json.dumps(body) + "\n")
 
 
