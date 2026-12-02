@@ -27,7 +27,7 @@ from starlette.types import ASGIApp
 
 from banyan.bootstrap import ensure_schema
 from banyan.client import llm
-from banyan.client.aicli import local_app, write_config
+from banyan.client.aicli import MAX_CONCURRENCY, local_app, write_config
 from banyan.client.choice import LocalLlmChoice, read_checks
 from banyan.client.home import prepare
 from banyan.config import LOCAL_AICLI, Settings
@@ -128,6 +128,16 @@ def default_frontend_dist() -> Path | None:
     return None
 
 
+def client_settings(settings: Settings) -> Settings:
+    """The worker runs at most one job fewer than lite-aicli has slots per CLI, so a learner's own
+    request always finds one free (lite-aicli answers `busy` past its slots instead of queueing).
+    Generate-all then explains one node at a time; a lower value from banyan.env is kept."""
+    slots = min(settings.worker_slots, MAX_CONCURRENCY - 1)
+    return settings.model_copy(
+        update={"worker_slots": slots, "bulk_concurrency": min(settings.bulk_concurrency, slots)}
+    )
+
+
 def _base(port: int) -> str:
     return f"http://127.0.0.1:{port}/"
 
@@ -200,6 +210,7 @@ def _start(home: Path, wanted: int | None, open_browser: bool) -> int:
         return 1
     if settings.frontend_dist is None:
         settings = settings.model_copy(update={"frontend_dist": default_frontend_dist()})
+    settings = client_settings(settings)
     entrance: ASGIApp | None = None
     upstreams: Upstreams | None = None
     client: RoleClient | None = None

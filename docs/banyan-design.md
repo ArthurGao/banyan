@@ -1092,6 +1092,9 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
   - `banyan start` 只看所选 CLI 的检查，不可用时仍然启动并提示去设置页换；手改 `llm.json` 选 Gemini 但没接受过警告，按 Claude 处理
   - 前端：菜单 › AI（`/settings/ai`，只在 `/v1/meta.llm_choice` 为真时出现）；Windows 不再拒绝启动
   - 验收：本机真实启动，页面切到 Codex，生成大纲由 `gpt-5.6-terra` 完成（lite-aicli 日志 upstream `codex`，用量表同模型）；三种尺寸截图
+  - **给学习者留一个并发位**（2026-12-02，Codex 验收中发现）：讲解一结束，写笔记和起草 KB 条目两个后台任务占满了 lite-aicli 每个 CLI 的
+    2 个位，紧接着的提问被拒为 `aicli_busy`（Codex 每次调用 5–25 s，比 Claude 更容易撞上）。client 版的 worker 改为最多跑
+    `MAX_CONCURRENCY − 1` 个任务（`client_settings`），generate-all 因此一次讲一个节点；复测：讲解后立刻提问 15 s 完成
   - **收尾记录**：/simplify——可用性只读一次（`read_checks`，start 与设置页共用）、`Cli` 类型只定义一处、`RoleClient` 的模型与 agent
     放进同一张表（切换是一次赋值）、`models.yaml` 只由 `prepare` 写；没采纳：缓存可用性（会过期，切换时本来就重查）。Codex 六条：lite-aicli
     自己的配置失败时所有 CLI 都不可用；手改选 Gemini 不能绕过警告；GET 与 PUT 共用锁；补了"运行中的调用切换后仍用原模型"和三种 CLI
