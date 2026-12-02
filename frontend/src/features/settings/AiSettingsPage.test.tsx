@@ -6,7 +6,7 @@ import { json, mockApi, renderWithApp } from '@/test/api'
 
 afterEach(() => vi.restoreAllMocks())
 
-const WARNING = "Google's terms say that using Gemini CLI's sign-in from other software is a violation, and Google has suspended accounts for it."
+const WARNING = "Gemini runs through Antigravity CLI, whose terms forbid using it as a model backend for other software, which is what Banyan does; your Antigravity access may be suspended for it (your Google account is not affected). Choose Gemini only if you accept that."
 const option = (id: string, label: string, ready = true, problems: string[] = []) => ({
   id, label, strong_model: `${id}-strong`, cheap_model: `${id}-cheap`, ready, problems,
   warning: id === 'gemini' ? WARNING : null,
@@ -53,6 +53,7 @@ test('Gemini shows the warning first; cancelling keeps the choice', async () => 
   await userEvent.click(await screen.findByRole('radio', { name: /Gemini/ }))
   const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent('suspended')
+  expect(dialog).toHaveTextContent('Use Gemini at the risk of your Antigravity access?')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
   expect(calls.some((c) => c.method === 'PUT')).toBe(false)

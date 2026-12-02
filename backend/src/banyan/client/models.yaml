@@ -4,4 +4,4 @@
 # CLI's plan offers.
 claude: {strong: claude-sonnet-5-5, cheap: claude-haiku-5-5}
 codex: {strong: gpt-5.6-terra, cheap: gpt-6-luna}
-gemini: {strong: gemini-2.5-pro, cheap: gemini-2.5-flash}
+gemini: {strong: gemini-4-hydrogen-high, cheap: gemini-4-hydrogen-low}

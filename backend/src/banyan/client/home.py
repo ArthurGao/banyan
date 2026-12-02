@@ -1,6 +1,7 @@
 """Where the client edition keeps its data, and its first start: `banyan.env` (settings with a fresh
 API token) and `models.yaml` (each AI CLI's models, from the template in this package) are written
-once and never overwritten, so the learner may edit both."""
+once and never overwritten, so the learner may edit both; only a models line an earlier version
+shipped that no longer works is replaced (RETIRED_LINES)."""
 
 import os
 import secrets
@@ -11,6 +12,10 @@ import platformdirs
 
 ENV_FILE = "banyan.env"
 MODELS_FILE = "models.yaml"
+# Lines earlier versions shipped that no longer work; each is replaced by the template's line for
+# the same CLI. 0.2.x named Gemini CLI's models; Gemini now runs through Antigravity CLI (lite-aicli
+# 0.3.1), which knows other names.
+RETIRED_LINES = frozenset({"gemini: {strong: gemini-2.5-pro, cheap: gemini-2.5-flash}"})
 
 
 def data_dir() -> Path:
@@ -29,6 +34,7 @@ def prepare(home: Path) -> Path:
     models = home / MODELS_FILE
     if not models.exists():
         write_private(models, models_template())
+    _replace_retired_lines(models)
     env = home / ENV_FILE
     if not env.exists():
         values = {
@@ -41,6 +47,20 @@ def prepare(home: Path) -> Path:
         lines += [f"{name}={_dotenv(value)}" for name, value in values.items()]
         write_private(env, "\n".join(lines) + "\n")  # the token is a secret
     return env
+
+
+def _replace_retired_lines(models: Path) -> None:
+    """A line exactly as an earlier version shipped it, and no longer working, is replaced; a line
+    the learner edited is theirs and stays."""
+    current = {line.split(":", 1)[0]: line for line in models_template().splitlines()}
+    lines = models.read_text(encoding="utf-8").splitlines(keepends=True)
+    new = [
+        line.replace(key, current[key.split(":", 1)[0]]) if (key := line.strip()) in RETIRED_LINES
+        else line
+        for line in lines
+    ]  # fmt: skip
+    if new != lines:
+        write_private(models, "".join(new))
 
 
 def models_template() -> str:

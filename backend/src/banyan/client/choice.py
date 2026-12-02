@@ -3,7 +3,8 @@ answers, read from lite-aicli's own checks, switched for every role at once.
 
 Readiness is lite-aicli's `doctor` per upstream (one upstream per CLI, named after its driver):
 a CLI with a failed check, or a sign-in that would bill per token, is not ready and cannot be
-chosen. Gemini asks once for Google's risk (its terms forbid this use; accounts were suspended).
+chosen. Gemini (through Antigravity CLI) asks once for its risk: Antigravity's terms forbid this
+use, and access can be suspended for it.
 """
 
 import asyncio
@@ -19,11 +20,6 @@ from banyan.errors import CliNotReady, GeminiWarningNotAccepted
 from banyan.llm import RoleClient
 from banyan.services.llm_choice import CLIS, Cli, CliOption, LlmChoiceView
 
-GEMINI_WARNING = (
-    "Google's terms say that using Gemini CLI's sign-in from other software is a violation, and "
-    "Google has suspended accounts for it. Choose Gemini only if you accept that your Google "
-    "account may be suspended."
-)
 Run = Callable[..., list[Any]]
 
 
@@ -101,7 +97,7 @@ class LocalLlmChoice:
             accepted = current.gemini_warning_accepted
             if cli == "gemini" and accepted is None:
                 if not accept_gemini_warning:
-                    raise GeminiWarningNotAccepted(GEMINI_WARNING)
+                    raise GeminiWarningNotAccepted(llm.GEMINI_WARNING)
                 accepted = self._today().isoformat()
             found = await self._read()
             fails = found[cli].fails
@@ -127,7 +123,7 @@ class LocalLlmChoice:
                 cheap_model=self._models[cli].cheap,
                 ready=not found[cli].fails,
                 problems=tuple(found[cli].fails),
-                warning=GEMINI_WARNING if cli == "gemini" else None,
+                warning=llm.GEMINI_WARNING if cli == "gemini" else None,
             )
             for cli in CLIS
         )

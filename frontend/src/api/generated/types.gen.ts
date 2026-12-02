@@ -234,7 +234,7 @@ export type CliOptionOut = {
     /**
      * Warning
      *
-     * Shown before choosing it (Gemini: Google's terms)
+     * Shown before choosing it (Gemini: Antigravity's terms)
      */
     warning: string | null;
 };
@@ -440,7 +440,7 @@ export type LlmChoiceIn = {
     /**
      * Accept Gemini Warning
      *
-     * The learner accepted Google's risk (needed once for Gemini)
+     * The learner accepted Antigravity's risk (needed once for Gemini)
      */
     accept_gemini_warning?: boolean;
     /**

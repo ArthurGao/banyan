@@ -272,7 +272,7 @@ export const en: Messages = {
     strong: 'Writes with',
     cheap: 'checks with',
     models: 'The models are set in models.yaml in Banyan\'s data folder; restart Banyan after editing it.',
-    geminiTitle: 'Use Gemini at the risk of your Google account?',
+    geminiTitle: 'Use Gemini at the risk of your Antigravity access?',
     geminiAccept: 'I accept the risk',
   },
   usage: {

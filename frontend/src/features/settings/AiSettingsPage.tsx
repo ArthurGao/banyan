@@ -1,6 +1,6 @@
 // Settings › AI (client edition, design §14, C5): which signed-in AI CLI answers. One choice for
 // every role; a CLI that is not installed or not signed in shows why and cannot be chosen. Gemini
-// asks first, in the app's own dialog: Google's terms forbid this use of its sign-in.
+// asks first, in the app's own dialog: Antigravity's terms forbid this use of its sign-in.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'

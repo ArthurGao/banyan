@@ -99,3 +99,30 @@ def test_no_half_written_env_is_left_behind(
     monkeypatch.setattr(os, "replace", real)
     assert not (tmp_path / "banyan.env").exists()  # the next start writes it whole
     assert Settings(_env_file=prepare(tmp_path)).edition == "client"
+
+
+def test_prepare_moves_the_old_shipped_gemini_models_to_antigravitys(tmp_path: Path) -> None:
+    # 0.2.x shipped Gemini CLI's models; Gemini now runs through Antigravity CLI, which does not
+    # know them. Only that exact shipped line is replaced: a line the learner edited is kept.
+    old = "claude: {strong: my-own, cheap: claude-haiku-5-5}\n"
+    old += "gemini: {strong: gemini-2.5-pro, cheap: gemini-2.5-flash}\n"
+    (tmp_path / "models.yaml").write_text(old, encoding="utf-8")
+
+    prepare(tmp_path)
+
+    assert (tmp_path / "models.yaml").read_text(encoding="utf-8") == (
+        "claude: {strong: my-own, cheap: claude-haiku-5-5}\n"
+        "gemini: {strong: gemini-4-hydrogen-high, cheap: gemini-4-hydrogen-low}\n"
+    )
+    edited = "gemini: {strong: gemini-2.5-pro, cheap: my-pick}\n"
+    (tmp_path / "models.yaml").write_text(edited, encoding="utf-8")
+    prepare(tmp_path)
+    assert (tmp_path / "models.yaml").read_text(encoding="utf-8") == edited
+
+
+def test_the_template_names_antigravitys_gemini_models() -> None:
+    from banyan.client.home import models_template
+
+    assert "gemini: {strong: gemini-4-hydrogen-high, cheap: gemini-4-hydrogen-low}" in (
+        models_template()
+    )

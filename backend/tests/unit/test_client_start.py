@@ -26,7 +26,7 @@ def test_each_cli_gets_its_checks_and_lite_aicli_setup_is_a_note(tmp_path: Path)
             Check("claude: claude CLI", "ok", "/bin/claude"),
             Check("claude: claude login", "fail", "not logged in: run `claude auth login`"),
             Check("codex: codex CLI", "fail", "not found on PATH: install it and sign in"),
-            Check("gemini: Google terms", "warn", "Google's terms forbid this use"),
+            Check("gemini: Antigravity terms", "warn", "Antigravity's terms forbid this use"),
             Check("daily caps", "warn", "no daily cap set"),
             Check("risk notice", "fail", "not accepted"),  # asked about before the checks
         ),
@@ -34,7 +34,7 @@ def test_each_cli_gets_its_checks_and_lite_aicli_setup_is_a_note(tmp_path: Path)
     assert checks.per_cli["claude"].fails == ["not logged in: run `claude auth login`"]
     assert checks.per_cli["codex"].fails == ["not found on PATH: install it and sign in"]
     assert (checks.per_cli["gemini"].fails, checks.per_cli["gemini"].warns) == (
-        [], ["Google's terms forbid this use"])  # fmt: skip
+        [], ["Antigravity's terms forbid this use"])  # fmt: skip
     assert checks.general == ["daily caps: no daily cap set"]
 
 
@@ -135,7 +135,7 @@ def _entrance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: Checks) -
 @pytest.mark.parametrize(
     ("cli", "label", "strong"),
     [("claude", "Claude", "claude-sonnet-5-5"), ("codex", "ChatGPT (Codex)", "gpt-5.6-terra"),
-     ("gemini", "Gemini", "gemini-2.5-pro")],
+     ("gemini", "Gemini", "gemini-4-hydrogen-high")],
 )  # fmt: skip
 def test_a_chosen_cli_that_is_signed_out_still_starts_with_a_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,

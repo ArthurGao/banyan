@@ -272,7 +272,7 @@ export const zh = {
     strong: '写作用',
     cheap: '检查用',
     models: '模型在 Banyan 数据文件夹的 models.yaml 里设置；改完后重启 Banyan。',
-    geminiTitle: '冒着 Google 账号被封的风险使用 Gemini？',
+    geminiTitle: '冒着 Antigravity 使用权被停的风险使用 Gemini？',
     geminiAccept: '我接受这个风险',
   },
   usage: {

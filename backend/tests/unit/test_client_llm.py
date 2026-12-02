@@ -21,7 +21,7 @@ def test_without_a_models_file_the_template_is_used_and_nothing_is_written(
     assert models == {
         "claude": llm.Pair("claude-sonnet-5-5", "claude-haiku-5-5"),
         "codex": llm.Pair("gpt-5.6-terra", "gpt-6-luna"),
-        "gemini": llm.Pair("gemini-2.5-pro", "gemini-2.5-flash"),
+        "gemini": llm.Pair("gemini-4-hydrogen-high", "gemini-4-hydrogen-low"),
     }
     assert not (tmp_path / MODELS_FILE).exists()
 
@@ -55,7 +55,7 @@ def test_a_cli_left_out_of_the_models_file_keeps_its_defaults(tmp_path: Path) ->
     models = llm.load_models(tmp_path)
 
     assert models["claude"] == llm.Pair("s1", "c1")
-    assert models["gemini"] == llm.Pair("gemini-2.5-pro", "gemini-2.5-flash")
+    assert models["gemini"] == llm.Pair("gemini-4-hydrogen-high", "gemini-4-hydrogen-low")
 
 
 def test_no_choice_yet_is_claude(tmp_path: Path) -> None:
@@ -74,7 +74,18 @@ def test_a_choice_is_written_and_read_back(tmp_path: Path) -> None:
 
     assert llm.read_choice(tmp_path) == llm.Choice("gemini", "2026-12-01")
     assert json.loads((tmp_path / llm.CHOICE_FILE).read_text()) == {
-        "cli": "gemini", "gemini_warning_accepted": "2026-12-01"}  # fmt: skip
+        "cli": "gemini", "gemini_warning_accepted": "2026-12-01",
+        "gemini_warning": "antigravity-terms"}  # fmt: skip
+
+
+def test_an_acceptance_of_the_older_gemini_warning_must_be_given_again(tmp_path: Path) -> None:
+    # 0.2.x warned about Gemini CLI and the Google account; Gemini now runs through Antigravity
+    # CLI, whose terms differ (access suspended), so the learner is asked again.
+    (tmp_path / llm.CHOICE_FILE).write_text(
+        '{"cli": "gemini", "gemini_warning_accepted": "2026-12-01"}'
+    )
+
+    assert llm.read_choice(tmp_path) == llm.Choice("claude", None)
 
 
 @pytest.mark.parametrize("cli", ["claude", "codex", "gemini"])
@@ -103,7 +114,7 @@ def test_lite_aicli_serves_each_cli_with_its_two_models(tmp_path: Path) -> None:
     assert {name: (up["driver"], up["models"]) for name, up in config["upstreams"].items()} == {
         "claude": ("claude", ["claude-sonnet-5-5", "claude-haiku-5-5"]),
         "codex": ("codex", ["gpt-5.6-terra", "gpt-6-luna"]),
-        "gemini": ("gemini", ["gemini-2.5-pro", "gemini-2.5-flash"]),
+        "gemini": ("gemini", ["gemini-4-hydrogen-high", "gemini-4-hydrogen-low"]),
     }
 
 

@@ -386,7 +386,7 @@
                 "type": "null"
               }
             ],
-            "description": "Shown before choosing it (Gemini: Google's terms)",
+            "description": "Shown before choosing it (Gemini: Antigravity's terms)",
             "title": "Warning"
           }
         },
@@ -755,7 +755,7 @@
         "properties": {
           "accept_gemini_warning": {
             "default": false,
-            "description": "The learner accepted Google's risk (needed once for Gemini)",
+            "description": "The learner accepted Antigravity's risk (needed once for Gemini)",
             "title": "Accept Gemini Warning",
             "type": "boolean"
           },
@@ -2141,7 +2141,7 @@
   },
   "info": {
     "title": "Banyan",
-    "version": "0.2.1"
+    "version": "0.2.2"
   },
   "openapi": "3.1.0",
   "paths": {
