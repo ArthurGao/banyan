@@ -1,6 +1,6 @@
 [project]
 name = "banyan"
-version = "0.2.2"
+version = "0.2.3"
 description = "KB-first personal AI learning system"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"

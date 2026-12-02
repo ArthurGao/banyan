@@ -170,7 +170,9 @@ def _aicli_entrance(
         print("note: fix that and start again, or choose another AI on Banyan's Settings page.")
     entrance, upstreams = local_app(config, state, port=port, token=token)
     roles = llm.roles_for(models, choice.cli)
-    client = RoleClient.from_config(roles, timeout_s=settings.role_timeout_s)
+    client = RoleClient.from_config(
+        roles, timeout_s=settings.role_timeout_s, timeout_scale=llm.TIMEOUT_SCALE[choice.cli]
+    )
     chooser = LocalLlmChoice(home, models, config, state, client, timeout_s=settings.role_timeout_s)
     return entrance, upstreams, client, chooser
 

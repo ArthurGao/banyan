@@ -108,6 +108,9 @@ class RoleModel:
     name: str
     model: Model
     base_url: str | None = None  # where an OpenAI-compatible provider is reached
+    # Multiplies every timeout of this role's calls, for a model known to be slower (the client
+    # edition's Gemini through Antigravity CLI). Lives with the model, so a switch changes both.
+    timeout_scale: float = 1.0
 
 
 class RoleClient:
@@ -121,7 +124,9 @@ class RoleClient:
         }
 
     @classmethod
-    def from_config(cls, config: RolesConfig, *, timeout_s: float) -> "RoleClient":
+    def from_config(
+        cls, config: RolesConfig, *, timeout_s: float, timeout_scale: float = 1.0
+    ) -> "RoleClient":
         models = {}
         for role in config.roles:
             spec = config.model_for(role)
@@ -129,7 +134,7 @@ class RoleClient:
             provider = config.providers[spec.provider]
             url = provider.url()
             models[role] = RoleModel(
-                spec.provider, spec.name, _build(provider, spec.name, url), url
+                spec.provider, spec.name, _build(provider, spec.name, url), url, timeout_scale
             )
         return cls(models, timeout_s=timeout_s)
 
@@ -150,6 +155,10 @@ class RoleClient:
         entry = self._table.get(role)
         return entry[0].base_url if entry else None
 
+    def timeout_s(self, role: Role) -> float:
+        """How long a call of `role` may take (a stream given its own timeout scales that one)."""
+        return self._timeout_s * self._model(role).timeout_scale
+
     def provenance(self, role: Role) -> str:
         m = self._model(role)
         return f"{role.value}:{m.provider}:{m.name}"
@@ -169,7 +178,7 @@ class RoleClient:
             attempt = _Attempt(role, m, number, context, usage)
             with capture_run_messages() as messages:
                 try:
-                    async with asyncio.timeout(self._timeout_s):
+                    async with asyncio.timeout(self._timeout_s * m.timeout_scale):
                         result = await agent.run(
                             prompt, output_type=output_type, instructions=instructions
                         )
@@ -213,7 +222,7 @@ class RoleClient:
         with capture_run_messages() as messages:
             try:
                 async with (
-                    asyncio.timeout(timeout_s or self._timeout_s),
+                    asyncio.timeout((timeout_s or self._timeout_s) * m.timeout_scale),
                     agent.run_stream_events(
                         prompt, instructions=instructions, model_settings=settings,
                         toolsets=[FunctionToolset(list(tools))] if tools else None,

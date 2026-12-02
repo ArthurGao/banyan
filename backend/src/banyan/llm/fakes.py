@@ -68,9 +68,12 @@ class FakeLLM:
     def script(self, role: Role, *entries: Script) -> None:
         self._queues[role].extend(entries)
 
-    def client(self, *, timeout_s: float = 5.0) -> RoleClient:
+    def client(self, *, timeout_s: float = 5.0, timeout_scale: float = 1.0) -> RoleClient:
         models = {
-            role: RoleModel("fake", f"fake-{role.value}", self._model(role)) for role in self.roles
+            role: RoleModel(
+                "fake", f"fake-{role.value}", self._model(role), timeout_scale=timeout_scale
+            )
+            for role in self.roles
         }
         return RoleClient(models, timeout_s=timeout_s)
 

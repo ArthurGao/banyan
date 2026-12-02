@@ -80,6 +80,29 @@ async def test_a_timeout_is_a_failure_with_a_usage_row() -> None:
     assert rows(usage) == [("judge.freshness", 1, False, "timeout")]
 
 
+async def test_a_slower_model_gets_a_scaled_timeout() -> None:
+    usage = UsageCollector()
+    fake = FakeLLM({Role.JUDGE_FRESHNESS: ['{"needs_web": true}']}, delay_s=0.15)
+    client = fake.client(timeout_s=0.05, timeout_scale=10)
+    assert client.timeout_s(Role.JUDGE_FRESHNESS) == pytest.approx(0.5)
+    verdict = await client.structured(
+        Role.JUDGE_FRESHNESS, Verdict, instructions="judge", prompt="q", context=CTX, usage=usage
+    )
+    assert verdict == Verdict(needs_web=True)
+    assert rows(usage) == [("judge.freshness", 1, True, None)]
+
+
+async def test_a_streams_own_timeout_is_scaled_too() -> None:
+    usage = UsageCollector()
+    fake = FakeLLM({Role.ANSWER_COMPOSE: ["fine"]}, delay_s=0.15)
+    stream = fake.client(timeout_s=5.0, timeout_scale=10).stream(
+        Role.ANSWER_COMPOSE, instructions="a", prompt="q", context=CTX, usage=usage,
+        timeout_s=0.05,
+    )  # fmt: skip
+    assert "".join([c async for c in stream if isinstance(c, str)]) == "fine"
+    assert rows(usage) == [("answer.compose", 1, True, None)]
+
+
 async def test_streaming_yields_the_text_and_records_usage_at_the_end() -> None:
     usage = UsageCollector()
     text = "Pods share a network namespace, so containers in one pod talk over localhost."

@@ -26,6 +26,10 @@ from banyan.services.llm_choice import CLIS, Cli
 AICLI_BASE_URL_ENV, AICLI_TOKEN_ENV = "BANYAN_AICLI_BASE_URL", "BANYAN_AICLI_TOKEN"
 AICLI_ENV = (AICLI_BASE_URL_ENV, AICLI_TOKEN_ENV)
 LABELS: dict[Cli, str] = {"claude": "Claude", "codex": "ChatGPT (Codex)", "gemini": "Gemini"}
+# Each CLI's timeout multiplier for every role (`RoleClient` timeouts). Gemini through Antigravity
+# CLI: 3 of 11 calls passed the 60 s role timeout and the answer loop took 156 s of its 180 s
+# (measured 2026-12-02); Claude Code and Codex finish within the defaults.
+TIMEOUT_SCALE: dict[Cli, float] = {"claude": 1.0, "codex": 1.0, "gemini": 3.0}
 CHOICE_FILE = "llm.json"
 PROVIDER = "aicli"
 STRONG_ROLES = frozenset({Role.OUTLINE_GENERATE, Role.NODE_EXPLAIN, Role.ANSWER_COMPOSE})
