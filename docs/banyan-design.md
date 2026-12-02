@@ -368,7 +368,7 @@ AskRequest:
 | compose 最大输出 | 2,000 tokens | `BANYAN_ANSWER_MAX_TOKENS` |
 | web_fetch 单页截断 | 4,000 tokens | `BANYAN_FETCH_MAX_TOKENS` |
 | judge 命中阈值（提问 / 讲解） | 0.7 / 0.85 | `BANYAN_JUDGE_THRESHOLD` / `BANYAN_JUDGE_THRESHOLD_EXPLAIN` |
-| role 调用超时 | 60 s | `BANYAN_ROLE_TIMEOUT_S`（可按 role 覆盖） |
+| role 调用超时 | 60 s | `BANYAN_ROLE_TIMEOUT_S`（可按 role 覆盖）；client 版选 Gemini 时所有超时（含回答循环）×3（`llm.TIMEOUT_SCALE`） |
 | 带工具的作答循环超时（含搜索、抓取） | 180 s | `BANYAN_ANSWER_TIMEOUT_S` |
 | 带工具的作答循环总 token（每次请求的输入 + 输出之和；每步都重发前文与抓到的页） | 100,000 | `BANYAN_ANSWER_LOOP_TOKENS` |
 | web 来源条目有效期 | 90 天 | `BANYAN_WEB_VALID_DAYS` |
@@ -1111,7 +1111,7 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     回复作废（不是每个工具都能被禁：`search_web` 照跑，所以第一个工具步骤就停掉整次运行）；doctor 用与运行相同的私有 home 检查登录
   - Banyan 真实验收（源码启动，owner 的免费档）：设置页切到 Gemini 先 409 警告、接受后 `llm.json` 记下警告 id；大纲 19 s、讲解 44 s、提问 164 s
     （source `llm`），强/弱模型各在其位。**但 11 次角色调用里 3 次撞 60 s 的 `role_timeout`**（重试都成功；后台任务自动重试），Codex 稳定在
-    5–25 s——像是免费档的限速，原因从这边测不出来。待定：Gemini 是否给更长的 `role_timeout`
+    5–25 s——像是免费档的限速，原因从这边测不出来。已定（owner 2026-12-03）：Gemini 的所有超时 ×3——角色调用 180 s、回答循环 540 s；超时倍数跟模型一起切换（`RoleModel.timeout_scale`）
 
 ### 之后（v2 候选）
 

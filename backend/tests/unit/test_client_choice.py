@@ -91,8 +91,12 @@ async def test_gemini_needs_the_warning_accepted_once(tmp_path: Path) -> None:
     assert (view.chosen, view.gemini_warning_accepted) == ("gemini", True)
     assert client.provenance(Role.NOTES_UPDATE) == "notes.update:aicli:gemini-4-hydrogen-low"
     assert llm.read_choice(tmp_path) == llm.Choice("gemini", "2026-12-01")
+    # Gemini through agy is slower: three times the timeout, for every role (measured 2026-12-02)
+    assert client.timeout_s(Role.NOTES_UPDATE) == 15
+    assert client.timeout_s(Role.ANSWER_COMPOSE) == 15
 
     await choice.choose("claude", accept_gemini_warning=False)
+    assert client.timeout_s(Role.ANSWER_COMPOSE) == 5
     again = await choice.choose("gemini", accept_gemini_warning=False)  # accepted before
     assert again.chosen == "gemini"
 

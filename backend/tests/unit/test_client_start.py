@@ -133,13 +133,14 @@ def _entrance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: Checks) -
 
 
 @pytest.mark.parametrize(
-    ("cli", "label", "strong"),
-    [("claude", "Claude", "claude-sonnet-5-5"), ("codex", "ChatGPT (Codex)", "gpt-5.6-terra"),
-     ("gemini", "Gemini", "gemini-4-hydrogen-high")],
+    ("cli", "label", "strong", "timeout_s"),
+    [("claude", "Claude", "claude-sonnet-5-5", 60),
+     ("codex", "ChatGPT (Codex)", "gpt-5.6-terra", 60),
+     ("gemini", "Gemini", "gemini-4-hydrogen-high", 180)],
 )  # fmt: skip
 def test_a_chosen_cli_that_is_signed_out_still_starts_with_a_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
-    cli: Cli, label: str, strong: str,
+    cli: Cli, label: str, strong: str, timeout_s: float,
 ) -> None:  # fmt: skip
     # The learner can choose another AI on the settings page, so the start goes on.
     from banyan.client import llm
@@ -158,6 +159,7 @@ def test_a_chosen_cli_that_is_signed_out_still_starts_with_a_note(
     assert "note: daily caps: no daily cap set" in out
     _, _, client, _ = prepared
     assert client.provenance(Role.ANSWER_COMPOSE) == f"answer.compose:aicli:{strong}"
+    assert client.timeout_s(Role.JUDGE_SUFFICIENCY) == timeout_s
 
 
 def test_gemini_chosen_by_hand_without_the_warning_starts_on_claude(

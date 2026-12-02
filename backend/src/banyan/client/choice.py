@@ -104,7 +104,9 @@ class LocalLlmChoice:
             if fails:
                 raise CliNotReady(f"{llm.LABELS[cli]} is not ready: " + "; ".join(fails))
             roles = llm.roles_for(self._models, cli)
-            replacement = RoleClient.from_config(roles, timeout_s=self._timeout_s)
+            replacement = RoleClient.from_config(
+                roles, timeout_s=self._timeout_s, timeout_scale=llm.TIMEOUT_SCALE[cli]
+            )
             llm.write_choice(self._home, llm.Choice(cli, accepted))
             self._client.replace_with(replacement)
             return self._view(found)
