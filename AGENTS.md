@@ -50,11 +50,10 @@ process); roles can run on the owner's subscription through `liteaicli connect`;
 connector is offline spends no attempt and resumes when it reconnects. Accepted on the owner's machine; the VM
 deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
 
-**Client edition in progress (design §12 C0–C4, §14; owner 2026-12-01)**: a zip people download, unzip and run, on
-SQLite, a local Markdown knowledge base and the CLIs they are signed in to. C0 (spike) and C1 (the backend on SQLite as
-well as PostgreSQL), C2 (the local Markdown knowledge base behind `BANYAN_KNOWLEDGE_DIR`) and C3 (`banyan start`)
-and C4 (the zip, `packaging/`; CI on four runners after the first push) are done; tests pick the dialect from
-`BANYAN_TEST_DATABASE_URL`. Open: lite-aicli's Windows driver and its Codex / Gemini drivers.
+**Client edition (design §12 C0–C5, §14; owner 2026-12-01)**: a zip people download, unzip and run, on SQLite, a
+local Markdown knowledge base and the CLIs they are signed in to — Claude Code, Codex or Gemini CLI, chosen on the
+settings page (C5; Gemini with a warning). C0–C5 are done; lite-aicli v0.3.0 brings Windows and the Codex / Gemini
+drivers. Tests pick the dialect from `BANYAN_TEST_DATABASE_URL`.
 
 ## Non-negotiable rules
 

@@ -25,6 +25,18 @@ class Conflict(BanyanError):
     code = "conflict"
 
 
+class GeminiWarningNotAccepted(Conflict):
+    """Gemini was chosen before the learner accepted Google's risk (client edition, C5)."""
+
+    code = "gemini_warning_not_accepted"
+
+
+class CliNotReady(Conflict):
+    """The chosen AI CLI is not installed or not signed in (client edition, C5)."""
+
+    code = "cli_not_ready"
+
+
 class Unprocessable(BanyanError):
     status = 422
     code = "unprocessable"

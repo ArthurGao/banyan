@@ -1,0 +1,7 @@
+# Which model each AI CLI uses for Banyan (client edition, design §14). "strong" writes outlines,
+# explanations and answers; "cheap" does the rest (judging, notes, drafts). Choose the CLI on
+# Banyan's settings page; edit the models here, then restart Banyan. Each model must be one your
+# CLI's plan offers.
+claude: {strong: claude-sonnet-5-5, cheap: claude-haiku-5-5}
+codex: {strong: gpt-5.6-terra, cheap: gpt-6-luna}
+gemini: {strong: gemini-2.5-pro, cheap: gemini-2.5-flash}

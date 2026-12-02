@@ -15,4 +15,5 @@ async def meta(request: Request) -> MetaOut:
         edition=state.settings.edition,
         memory_editing=isinstance(state.steward, MemoryEditor),
         web_search=state.web is not None,
+        llm_choice=state.llm_choice is not None,
     )

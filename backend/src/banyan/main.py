@@ -27,6 +27,7 @@ from banyan.llm import RoleClient, load_roles
 from banyan.llm.fakes import FakeLLM, demo_answers
 from banyan.pipeline.types import CHARS_PER_TOKEN
 from banyan.services.answers import RunningAnswers
+from banyan.services.llm_choice import LlmChooser
 from banyan.steward import FakeSteward, HttpStewardClient, StewardClient
 from banyan.storage.db import create_engine, session_factory
 from banyan.tools.fetch import Fetcher
@@ -47,7 +48,7 @@ Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 def build_app(lifespan: Lifespan | None = None) -> FastAPI:
     app = FastAPI(
         title="Banyan",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
         # operationId = the route function's name, so the frontend's generated client reads well.
         generate_unique_id_function=lambda route: route.name,
@@ -65,9 +66,12 @@ def create_app(
     llm: RoleClient | None = None,
     web: Web | None = None,
     aicli_local: ASGIApp | None = None,
+    llm_choice: LlmChooser | None = None,
 ) -> FastAPI:
     """`steward`, `llm` and `web` replace the clients built from settings (tests pass fakes).
-    `aicli_local`: lite-aicli's local entrance, served at /_aicli (client edition, design §14)."""
+    `aicli_local`: lite-aicli's local entrance, served at /_aicli (client edition, design §14).
+    `llm_choice`: the settings page's choice of AI CLI (client edition, C5); it swaps the roles of
+    `llm`, so the two are given together."""
     resolved = settings or Settings()
 
     @asynccontextmanager
@@ -116,6 +120,7 @@ def create_app(
     activity = Activity(resolved.worker_idle_after_s)
     app.state.activity = activity
     app.state.running = RunningAnswers()
+    app.state.llm_choice = llm_choice
     app.add_middleware(WakesWorker, activity=activity)
     if resolved.cors_origins:
         # Outermost, so a preflight is answered before the token check.

@@ -112,12 +112,12 @@ class RoleModel:
 
 class RoleClient:
     def __init__(self, models: Mapping[Role, RoleModel], *, timeout_s: float) -> None:
-        self._models = dict(models)
         self._timeout_s = timeout_s
         # One agent per role, built once (design §12 B4); instructions, output type and tools are
         # given per call. Pydantic AI's own output retries are off: the role layer retries once.
-        self._agents: dict[Role, Agent[None, Any]] = {
-            role: Agent(m.model, retries={"output": 0}) for role, m in self._models.items()
+        # Model and agent live in one table, so swapping it (`replace_with`) is one assignment.
+        self._table: dict[Role, tuple[RoleModel, Agent[None, Any]]] = {
+            role: (m, Agent(m.model, retries={"output": 0})) for role, m in models.items()
         }
 
     @classmethod
@@ -133,15 +133,22 @@ class RoleClient:
             )
         return cls(models, timeout_s=timeout_s)
 
+    def replace_with(self, other: "RoleClient") -> None:
+        """Take `other`'s models for every role from the next call on (the client edition's model
+        choice, C5): one assignment of the table, so a call sees the old model and agent or the
+        new ones; a call already running keeps the agent it started with. Everything holding this
+        client — the API, the worker, the pipeline — sees the change."""
+        self._table = other._table
+
     def roles(self) -> list[Role]:
-        return sorted(self._models)
+        return sorted(self._table)
 
     def configured(self, role: Role) -> bool:
-        return role in self._models
+        return role in self._table
 
     def base_url(self, role: Role) -> str | None:
-        m = self._models.get(role)
-        return m.base_url if m else None
+        entry = self._table.get(role)
+        return entry[0].base_url if entry else None
 
     def provenance(self, role: Role) -> str:
         m = self._model(role)
@@ -157,7 +164,7 @@ class RoleClient:
         context: CallContext,
         usage: UsageCollector,
     ) -> T:
-        m, agent = self._model(role), self._agents[role]
+        m, agent = self._bound(role)
         for number in range(1, STRUCTURED_ATTEMPTS + 1):
             attempt = _Attempt(role, m, number, context, usage)
             with capture_run_messages() as messages:
@@ -198,7 +205,7 @@ class RoleClient:
         `max_total_tokens` tokens is `budget`. `validate` checks the final answer; raising
         ValueError makes the attempt a validation failure. A streamed answer is not retried:
         its tokens are out."""
-        m, agent = self._model(role), self._agents[role]
+        m, agent = self._bound(role)
         settings: ModelSettings | None = (
             {"max_tokens": max_output_tokens} if max_output_tokens else None
         )
@@ -234,8 +241,11 @@ class RoleClient:
         attempt.succeeded(run.input_tokens, run.output_tokens)
 
     def _model(self, role: Role) -> RoleModel:
+        return self._bound(role)[0]
+
+    def _bound(self, role: Role) -> tuple[RoleModel, Agent[None, Any]]:
         try:
-            return self._models[role]
+            return self._table[role]
         except KeyError:
             raise RoleError(role, "provider", "role has no model configured") from None
 

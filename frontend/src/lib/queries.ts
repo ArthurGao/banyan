@@ -18,11 +18,15 @@ export const keys = {
   usage: ['usage'] as const,
   health: ['health'] as const,
   meta: ['meta'] as const,
+  llmChoice: ['settings', 'llm'] as const,
 }
 
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: api.topics })
 /** What this deployment offers (design §14); unknown (an older API) counts as nothing extra. */
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: Infinity })
+/** Which signed-in AI CLI answers, and how ready each one is (client edition, C5). */
+// Each read runs the CLIs' sign-in checks: kept 30 s; a switch re-checks the chosen CLI anyway.
+export const useLlmChoice = () => useQuery({ queryKey: keys.llmChoice, queryFn: api.llmChoice, staleTime: 30_000 })
 
 /** The topic with its outline in reading order (numbered), computed once per response. */
 // Stable selectors: TanStack re-runs an inline one on every render of every observer.

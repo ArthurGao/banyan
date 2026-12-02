@@ -395,3 +395,22 @@ async def test_other_provider_errors_keep_their_text(error_type: str | None) -> 
         await structured(fake, UsageCollector())
     assert (failed.value.unavailable, failed.value.code) == (None, "role_provider")
     assert "raw provider text" in str(failed.value)
+
+
+async def test_a_switch_keeps_the_running_call_and_moves_the_next_one() -> None:
+    # The client edition's model choice (C5): RoleClient.replace_with while a call is running.
+    old = FakeLLM({Role.JUDGE_FRESHNESS: ['{"needs_web": true}']}, delay_s=0.3).client()
+    new = FakeLLM({Role.JUDGE_FRESHNESS: ['{"needs_web": false}']}).client()
+
+    def call() -> Any:
+        return old.structured(
+            Role.JUDGE_FRESHNESS, Verdict, instructions="j", prompt="q", context=CTX,
+            usage=UsageCollector(),
+        )  # fmt: skip
+
+    running = asyncio.create_task(call())
+    await asyncio.sleep(0.05)  # the call has its model and is waiting for the answer
+    old.replace_with(new)
+
+    assert await running == Verdict(needs_web=True)  # finished on the model it started with
+    assert await call() == Verdict(needs_web=False)  # the next call uses the new one
