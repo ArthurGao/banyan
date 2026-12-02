@@ -1079,7 +1079,23 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
     Codex 三条都修（macos-14 已退役、冒烟的等待不受 readline 阻塞、版本比对）。最终审查：uvicorn 关闭后用原处理器重发信号，SIGTERM /
     Windows 的 SIGBREAK（关闭控制台）会在 `finally` 之前结束进程——两者改为与 Ctrl-C 一样中断（先红后绿）；Windows 真实启动会在
     lite-aicli 记录风险声明时崩溃（`O_NOFOLLOW`）——改为说明并退出；selfcheck 补上冒烟用 fakes 时碰不到的部分；Linux 改在 22.04 构建
-- [ ] **lite-aicli**（另一仓库）：Windows 上的 Claude driver，Codex 与 Gemini CLI driver
+- [x] **lite-aicli v0.3.0**（另一仓库，2026-12-01/02）：W1 用户侧跑在 Windows（CI 有 Windows runner；hub 和 connector 仍只在 POSIX），
+  A5 Codex 与 Gemini CLI 的 headless driver（工具调用写成 `<tool_call>` 再读回；计费锁：Codex 每次跑前 `codex login status` 必须是
+  ChatGPT，Gemini 用每次运行的系统设置强制 Google 登录）。Codex 真实验收通过；Gemini 只用假 CLI 测（owner 选择）
+- [x] **C5 设置页选择 AI**（计划 `docs/superpowers/plans/2026-12-01-client-c5-llm-choice.md`；owner 2026-12-01：一个总开关管全部角色，
+  只在 client 版；Gemini 走 CLI，选它之前用应用自己的对话框警告会被封号）
+  - `models.yaml`（数据文件夹，手改，Banyan 不覆盖）：每个 CLI 的强/弱模型——Claude `claude-sonnet-5-5`/`claude-haiku-5-5`，Codex
+    `gpt-5.6-terra`/`gpt-6-luna`，Gemini `gemini-2.5-pro`/`gemini-2.5-flash`；强模型写大纲、讲解、回答，其余角色用弱模型。
+    `llm.json` 记下选择；`roles.yaml` 不再用于 client 版。lite-aicli 的配置每个 CLI 一个上游
+  - `GET/PUT /v1/settings/llm`（server 版 404）：每个 CLI 是否可用读自 lite-aicli 的 doctor；不可用的 409 `cli_not_ready`；Gemini 第一次要
+    `accept_gemini_warning`，否则 409 `gemini_warning_not_accepted`；切换用 `RoleClient.replace_with`，下一个请求起生效，进行中的不受影响
+  - `banyan start` 只看所选 CLI 的检查，不可用时仍然启动并提示去设置页换；手改 `llm.json` 选 Gemini 但没接受过警告，按 Claude 处理
+  - 前端：菜单 › AI（`/settings/ai`，只在 `/v1/meta.llm_choice` 为真时出现）；Windows 不再拒绝启动
+  - 验收：本机真实启动，页面切到 Codex，生成大纲由 `gpt-5.6-terra` 完成（lite-aicli 日志 upstream `codex`，用量表同模型）；三种尺寸截图
+  - **收尾记录**：/simplify——可用性只读一次（`read_checks`，start 与设置页共用）、`Cli` 类型只定义一处、`RoleClient` 的模型与 agent
+    放进同一张表（切换是一次赋值）、`models.yaml` 只由 `prepare` 写；没采纳：缓存可用性（会过期，切换时本来就重查）。Codex 六条：lite-aicli
+    自己的配置失败时所有 CLI 都不可用；手改选 Gemini 不能绕过警告；GET 与 PUT 共用锁；补了"运行中的调用切换后仍用原模型"和三种 CLI
+    的启动测试；钉 lite-aicli 0.3.0（本阶段最后一步）
 
 ### 之后（v2 候选）
 

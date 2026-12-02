@@ -5,29 +5,45 @@ import json
 import os
 import socket
 from pathlib import Path
+from typing import Any
 
 import pytest
 from lite_aicli.doctor import Check
 
 from banyan.client import start
+from banyan.client.choice import Checks, Readiness, read_checks
+from banyan.services.llm_choice import CLIS, Cli
 
 
 def _run_checks(*checks: Check):  # type: ignore[no-untyped-def]
     return lambda *args, **kwargs: list(checks)
 
 
-def test_a_missing_login_says_what_to_do(tmp_path: Path) -> None:
-    fails, warns = start.problems(
-        tmp_path / "config.toml", tmp_path, environ={},
+def test_each_cli_gets_its_checks_and_lite_aicli_setup_is_a_note(tmp_path: Path) -> None:
+    checks = read_checks(
+        tmp_path / "config.toml", tmp_path,
         run=_run_checks(
             Check("claude: claude CLI", "ok", "/bin/claude"),
             Check("claude: claude login", "fail", "not logged in: run `claude auth login`"),
+            Check("codex: codex CLI", "fail", "not found on PATH: install it and sign in"),
+            Check("gemini: Google terms", "warn", "Google's terms forbid this use"),
             Check("daily caps", "warn", "no daily cap set"),
             Check("risk notice", "fail", "not accepted"),  # asked about before the checks
         ),
     )  # fmt: skip
-    assert len(fails) == 1 and "/login" in fails[0] and "Claude Code" in fails[0]
-    assert warns == ["daily caps: no daily cap set"]
+    assert checks.per_cli["claude"].fails == ["not logged in: run `claude auth login`"]
+    assert checks.per_cli["codex"].fails == ["not found on PATH: install it and sign in"]
+    assert (checks.per_cli["gemini"].fails, checks.per_cli["gemini"].warns) == (
+        [], ["Google's terms forbid this use"])  # fmt: skip
+    assert checks.general == ["daily caps: no daily cap set"]
+
+
+def test_a_login_that_bills_per_token_keeps_the_cli_from_answering(tmp_path: Path) -> None:
+    bills = "this login bills per token; the driver will refuse it"
+    checks = read_checks(
+        tmp_path / "c", tmp_path, run=_run_checks(Check("codex: codex login", "warn", bills))
+    )
+    assert (checks.per_cli["codex"].fails, checks.per_cli["codex"].warns) == ([bills], [])
 
 
 def test_the_notice_is_recorded_only_when_accepted(tmp_path: Path) -> None:
@@ -93,16 +109,66 @@ def test_a_broken_settings_file_is_named(
     assert str(env) in capsys.readouterr().out
 
 
-def test_a_broken_roles_file_is_named(
+def test_a_broken_models_file_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("BANYAN_FAKES", raising=False)
-    from banyan.client.home import prepare
-
-    prepare(tmp_path)
-    (tmp_path / "roles.yaml").write_text("providers: [\n", encoding="utf-8")
+    (tmp_path / "models.yaml").write_text("claude: [\n", encoding="utf-8")
     assert start.start(tmp_path, port=0, open_browser=False) == 1
-    assert str(tmp_path / "roles.yaml") in capsys.readouterr().out
+    assert str(tmp_path / "models.yaml") in capsys.readouterr().out
+
+
+def _entrance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: Checks) -> Any:
+    from banyan.config import Settings
+
+    monkeypatch.setattr(start, "accept_notice", lambda state, ask: True)
+    monkeypatch.setattr(start, "local_app", lambda *a, **k: ("entrance", "upstreams"))
+    monkeypatch.setattr(start, "read_checks", lambda *a, **k: checks)
+    monkeypatch.setenv("BANYAN_AICLI_BASE_URL", "http://127.0.0.1:1/_aicli/v1")
+    monkeypatch.setenv("BANYAN_AICLI_TOKEN", "t")
+    return start._aicli_entrance(tmp_path, Settings(api_token="x" * 32), 1, "t")
+
+
+@pytest.mark.parametrize(
+    ("cli", "label", "strong"),
+    [("claude", "Claude", "claude-sonnet-5-5"), ("codex", "ChatGPT (Codex)", "gpt-5.6-terra"),
+     ("gemini", "Gemini", "gemini-2.5-pro")],
+)  # fmt: skip
+def test_a_chosen_cli_that_is_signed_out_still_starts_with_a_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    cli: Cli, label: str, strong: str,
+) -> None:  # fmt: skip
+    # The learner can choose another AI on the settings page, so the start goes on.
+    from banyan.client import llm
+    from banyan.llm.roles import Role
+
+    lacking = Checks({c: Readiness() for c in CLIS}, ["daily caps: no daily cap set"])
+    lacking.per_cli[cli].fails.append("not signed in")
+    llm.write_choice(tmp_path, llm.Choice(cli, "2026-12-01" if cli == "gemini" else None))
+
+    prepared = _entrance(tmp_path, monkeypatch, lacking)
+
+    assert not isinstance(prepared, int)
+    out = capsys.readouterr().out
+    assert f"{label} cannot answer yet: not signed in" in out
+    assert "Settings page" in out
+    assert "note: daily caps: no daily cap set" in out
+    _, _, client, _ = prepared
+    assert client.provenance(Role.ANSWER_COMPOSE) == f"answer.compose:aicli:{strong}"
+
+
+def test_gemini_chosen_by_hand_without_the_warning_starts_on_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from banyan.client import llm
+    from banyan.llm.roles import Role
+
+    (tmp_path / llm.CHOICE_FILE).write_text('{"cli": "gemini"}', encoding="utf-8")
+
+    prepared = _entrance(tmp_path, monkeypatch, Checks({c: Readiness() for c in CLIS}, []))
+
+    _, _, client, _ = prepared
+    assert client.provenance(Role.ANSWER_COMPOSE) == "answer.compose:aicli:claude-sonnet-5-5"
 
 
 def test_a_start_that_stops_early_leaves_no_token_behind(
@@ -113,14 +179,3 @@ def test_a_start_that_stops_early_leaves_no_token_behind(
     assert start.start(tmp_path, port=0, open_browser=False) == 1
     assert "BANYAN_AICLI_TOKEN" not in os.environ
     assert "BANYAN_AICLI_BASE_URL" not in os.environ
-
-
-def test_windows_says_claude_is_not_supported_yet(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # lite-aicli cannot run Claude Code on Windows yet (its driver and its notice file are POSIX):
-    # a clear message, not a traceback after the learner accepts the notice.
-    monkeypatch.delenv("BANYAN_FAKES", raising=False)
-    monkeypatch.setattr(start, "_windows", lambda: True)
-    assert start.start(tmp_path, port=0, open_browser=False) == 1
-    assert "Windows" in capsys.readouterr().out

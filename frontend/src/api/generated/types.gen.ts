@@ -196,6 +196,50 @@ export type ClassifyOut = {
 };
 
 /**
+ * CliOptionOut
+ */
+export type CliOptionOut = {
+    /**
+     * Cheap Model
+     *
+     * Judges, notes and drafts
+     */
+    cheap_model: string;
+    /**
+     * Id
+     */
+    id: 'claude' | 'codex' | 'gemini';
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Problems
+     *
+     * Why it is not ready, as the CLI's checks say
+     */
+    problems: Array<string>;
+    /**
+     * Ready
+     *
+     * Installed and signed in to the subscription
+     */
+    ready: boolean;
+    /**
+     * Strong Model
+     *
+     * Writes outlines, explanations and answers
+     */
+    strong_model: string;
+    /**
+     * Warning
+     *
+     * Shown before choosing it (Gemini: Google's terms)
+     */
+    warning: string | null;
+};
+
+/**
  * ConfirmOutline
  */
 export type ConfirmOutline = {
@@ -390,6 +434,40 @@ export type Language = 'zh' | 'en' | 'mixed';
 export type Level = 'beginner' | 'intermediate' | 'advanced';
 
 /**
+ * LlmChoiceIn
+ */
+export type LlmChoiceIn = {
+    /**
+     * Accept Gemini Warning
+     *
+     * The learner accepted Google's risk (needed once for Gemini)
+     */
+    accept_gemini_warning?: boolean;
+    /**
+     * Cli
+     */
+    cli: 'claude' | 'codex' | 'gemini';
+};
+
+/**
+ * LlmChoiceOut
+ */
+export type LlmChoiceOut = {
+    /**
+     * Chosen
+     */
+    chosen: 'claude' | 'codex' | 'gemini';
+    /**
+     * Gemini Warning Accepted
+     */
+    gemini_warning_accepted: boolean;
+    /**
+     * Options
+     */
+    options: Array<CliOptionOut>;
+};
+
+/**
  * MemoryCreate
  */
 export type MemoryCreate = {
@@ -528,6 +606,12 @@ export type MetaOut = {
      * Edition
      */
     edition: 'server' | 'client';
+    /**
+     * Llm Choice
+     *
+     * The AI that answers can be chosen in Settings
+     */
+    llm_choice: boolean;
     /**
      * Memory Editing
      *
@@ -1926,6 +2010,51 @@ export type NodeNotesResponses = {
 };
 
 export type NodeNotesResponse = NodeNotesResponses[keyof NodeNotesResponses];
+
+export type GetLlmChoiceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/settings/llm';
+};
+
+export type GetLlmChoiceResponses = {
+    /**
+     * Successful Response
+     */
+    200: LlmChoiceOut;
+};
+
+export type GetLlmChoiceResponse = GetLlmChoiceResponses[keyof GetLlmChoiceResponses];
+
+export type PutLlmChoiceData = {
+    body: LlmChoiceIn;
+    path?: never;
+    query?: never;
+    url: '/v1/settings/llm';
+};
+
+export type PutLlmChoiceErrors = {
+    /**
+     * gemini_warning_not_accepted or cli_not_ready
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PutLlmChoiceError = PutLlmChoiceErrors[keyof PutLlmChoiceErrors];
+
+export type PutLlmChoiceResponses = {
+    /**
+     * Successful Response
+     */
+    200: LlmChoiceOut;
+};
+
+export type PutLlmChoiceResponse = PutLlmChoiceResponses[keyof PutLlmChoiceResponses];
 
 export type ListTopicsData = {
     body?: never;

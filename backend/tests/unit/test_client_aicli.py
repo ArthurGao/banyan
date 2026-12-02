@@ -1,33 +1,22 @@
 """The client edition's roles go through lite-aicli (design §14): the provider's URL comes from the
-environment (`banyan start` picks the port), and lite-aicli serves exactly the models the roles
-file names — no model name in code (AGENTS.md rule 4)."""
+environment (`banyan start` picks the port), and lite-aicli serves exactly the models models.yaml
+names, one upstream per CLI (C5)."""
 
-from importlib import resources
+import os
 from pathlib import Path
 
 import pytest
 from lite_aicli.upstreams.config import CliUpstreamConfig, load
 from pydantic import ValidationError
 
-from banyan.client.aicli import cli_models, write_config
-from banyan.llm.config import ProviderConfig, load_roles
+from banyan.client.aicli import write_config
+from banyan.client.llm import load_models
+from banyan.llm.config import ProviderConfig
 
 
 @pytest.fixture(autouse=True)
 def _token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BANYAN_AICLI_TOKEN", "set by banyan start")
-
-
-def _template(tmp_path: Path) -> Path:
-    path = tmp_path / "roles.yaml"
-    text = resources.files("banyan.client").joinpath("roles.yaml").read_text(encoding="utf-8")
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def test_the_template_is_a_valid_roles_file(tmp_path: Path) -> None:
-    roles = load_roles(_template(tmp_path))
-    assert roles.providers["aicli"].base_url_env == "BANYAN_AICLI_BASE_URL"
 
 
 def test_the_url_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,15 +33,20 @@ def test_a_fixed_url_and_an_env_url_do_not_mix() -> None:
         ProviderConfig(kind="openai_compatible", base_url="http://x", base_url_env="Y")
 
 
-def test_lite_aicli_serves_the_models_the_roles_name(tmp_path: Path) -> None:
-    models = cli_models(load_roles(_template(tmp_path)))
-    assert len(models) == 2 and all(m.startswith("claude-") for m in models)
+def test_lite_aicli_loads_one_upstream_per_cli_with_its_models(tmp_path: Path) -> None:
+    models = load_models(tmp_path)
     path = tmp_path / "aicli" / "config.toml"
+
     write_config(path, models)
-    (upstream,) = load(path).upstreams
-    assert isinstance(upstream, CliUpstreamConfig)
-    assert (upstream.driver, upstream.models) == ("claude", models)
-    assert (path.stat().st_mode & 0o777) == 0o600
+
+    loaded = {u.name: u for u in load(path).upstreams}  # lite-aicli's own loader accepts it
+    assert sorted(loaded) == ["claude", "codex", "gemini"]
+    for cli, upstream in loaded.items():
+        assert isinstance(upstream, CliUpstreamConfig)
+        pair = models[cli]  # type: ignore[index]
+        assert (upstream.driver, upstream.models) == (cli, (pair.strong, pair.cheap))
+    if os.name != "nt":  # Windows has no POSIX modes; the per-user folder keeps it private
+        assert (path.stat().st_mode & 0o777) == 0o600
 
 
 def test_the_claude_driver_ships_with_banyan() -> None:

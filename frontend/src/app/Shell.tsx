@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { HealthBadge } from '@/features/health/HealthBadge'
 import { RunMeter } from '@/features/run/RunMeter'
 import { currentLanguage, setLanguage } from '@/i18n'
-import { useCandidates, useTopicTitle } from '@/lib/queries'
+import { useCandidates, useMeta, useTopicTitle } from '@/lib/queries'
 import { nextTheme, useTheme } from '@/lib/theme'
 
 // Loaded when first opened: it pulls in the Markdown stack.
@@ -30,6 +30,7 @@ function Menu() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { choice, cycle } = useTheme()
+  const aiChoice = useMeta().data?.llm_choice === true // the client edition only
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -41,6 +42,7 @@ function Menu() {
         <DropdownMenuItem onSelect={() => void navigate('/')}>{t('app.topics')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate('/memory')}>{t('app.memory')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate('/usage')}>{t('app.usage')}</DropdownMenuItem>
+        {aiChoice && <DropdownMenuItem onSelect={() => void navigate('/settings/ai')}>{t('aiSettings.menu')}</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void setLanguage(currentLanguage() === 'en' ? 'zh' : 'en')}>{t('app.language')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={cycle}>{t('app.theme.label', { name: t(`app.theme.${nextTheme(choice)}`) })}</DropdownMenuItem>

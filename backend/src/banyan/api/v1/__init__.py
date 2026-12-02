@@ -3,7 +3,17 @@
 from fastapi import APIRouter, Depends
 
 from banyan.api.deps import require_token
-from banyan.api.v1 import branches, exports, memory, messages, meta, nodes, runs, topics
+from banyan.api.v1 import (
+    branches,
+    exports,
+    memory,
+    messages,
+    meta,
+    nodes,
+    runs,
+    settings_llm,
+    topics,
+)
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
 router.include_router(topics.router)
@@ -14,3 +24,4 @@ router.include_router(exports.router)
 router.include_router(messages.router)
 router.include_router(memory.router)
 router.include_router(meta.router)
+router.include_router(settings_llm.router)

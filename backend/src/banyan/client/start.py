@@ -16,21 +16,22 @@ import socket
 import sys
 import time
 import webbrowser
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import uvicorn
-import yaml
 from pydantic import ValidationError
 from starlette.types import ASGIApp
 
 from banyan.bootstrap import ensure_schema
-from banyan.client.aicli import cli_models, local_app, write_config
+from banyan.client import llm
+from banyan.client.aicli import local_app, write_config
+from banyan.client.choice import LocalLlmChoice, read_checks
 from banyan.client.home import prepare
 from banyan.config import LOCAL_AICLI, Settings
-from banyan.llm import load_roles
+from banyan.llm import RoleClient
 from banyan.main import create_app
 
 LOCK_FILE = "banyan.lock"  # the running instance's port, for a second start
@@ -38,34 +39,7 @@ INSTANCE_FILE = "banyan.instance"  # held locked by the running instance
 if TYPE_CHECKING:  # lite_aicli is imported when used: it is POSIX-only (fcntl at import)
     from lite_aicli.upstreams.layer import Upstreams
 
-AICLI_ENV = ("BANYAN_AICLI_BASE_URL", "BANYAN_AICLI_TOKEN")
 FIRST_PORT, PORT_TRIES = 8800, 10
-_LOGIN = (
-    "Claude Code is not signed in to your subscription: run `claude`, type /login, start again."
-)
-
-
-def problems(
-    config: Path,
-    state_dir: Path,
-    *,
-    environ: Mapping[str, str],
-    run: Callable[..., list[Any]] | None = None,
-) -> tuple[list[str], list[str]]:
-    """lite-aicli's own checks, as (what stops the start, what is only worth saying). The risk
-    notice is asked about before (`accept_notice`), so it is not repeated here."""
-    if run is None:
-        from lite_aicli.doctor import run_checks
-
-        run = run_checks
-    fails: list[str] = []
-    warns: list[str] = []
-    for check in run(config, environ=environ, state_dir=state_dir):
-        if check.name == "risk notice" or check.status == "ok":
-            continue
-        text = _LOGIN if check.name.endswith("claude login") else f"{check.name}: {check.detail}"
-        (fails if check.status == "fail" else warns).append(text)
-    return fails, warns
 
 
 def accept_notice(state_dir: Path, ask: Callable[[str], str]) -> bool:
@@ -160,34 +134,35 @@ def _base(port: int) -> str:
 
 def _aicli_entrance(
     home: Path, settings: Settings, port: int, token: str
-) -> "tuple[ASGIApp, Upstreams] | int":
-    """lite-aicli for this start: its config from the roles, the notice, Claude Code's checks,
-    then the entrance. An int is the exit code of a start that cannot go on."""
-    if _windows():
-        # lite-aicli's Claude driver and its notice file are POSIX-only for now (its Windows stage).
-        print("Not started: answering through Claude Code is not supported on Windows yet.")
-        return 1
-    assert settings.roles_file is not None  # prepare() writes it
+) -> "tuple[ASGIApp, Upstreams, RoleClient, LocalLlmChoice] | int":
+    """lite-aicli for this start: its config from models.yaml, the notice, the chosen CLI's checks,
+    then the entrance, the roles on the chosen CLI and the settings page's chooser. An int is the
+    exit code of a start that cannot go on."""
     config, state = home / "aicli" / "config.toml", home / "aicli" / "state"
     try:
-        roles = load_roles(settings.roles_file)
-    except (OSError, yaml.YAMLError, ValidationError, ValueError) as exc:
-        detail = _first_error(exc) if isinstance(exc, ValidationError) else str(exc).splitlines()[0]
-        print(f"Not started: {settings.roles_file} is not valid: {detail}")
+        models = llm.load_models(home)
+    except llm.ModelsError as exc:
+        print(f"Not started: {exc}")
         return 1
-    write_config(config, cli_models(roles))
+    choice = llm.read_choice(home)
+    write_config(config, models)
     if not accept_notice(state, input):
         print("Not started: the notice was not accepted.")
         return 1
-    # The checks run `claude`: it needs nothing of Banyan's, least of all the entrance's token.
-    environ = {k: v for k, v in os.environ.items() if not k.startswith("BANYAN_AICLI_")}
-    fails, warns = problems(config, state, environ=environ)
-    for line in warns:
+    checks = read_checks(config, state)
+    ready = checks.per_cli[choice.cli]
+    for line in (*checks.general, *ready.warns):
         print(f"note: {line}")
-    if fails:
-        print("Not started:\n" + "\n".join(f"- {line}" for line in fails))
-        return 1
-    return local_app(config, state, port=port, token=token)
+    fails = ready.fails
+    if fails:  # the start goes on: another AI can be chosen on the settings page
+        label = llm.LABELS[choice.cli]
+        print("\n".join(f"note: {label} cannot answer yet: {line}" for line in fails))
+        print("note: fix that and start again, or choose another AI on Banyan's Settings page.")
+    entrance, upstreams = local_app(config, state, port=port, token=token)
+    roles = llm.roles_for(models, choice.cli)
+    client = RoleClient.from_config(roles, timeout_s=settings.role_timeout_s)
+    chooser = LocalLlmChoice(home, models, config, state, client, timeout_s=settings.role_timeout_s)
+    return entrance, upstreams, client, chooser
 
 
 def start(home: Path, *, port: int | None, open_browser: bool) -> int:
@@ -203,7 +178,7 @@ def start(home: Path, *, port: int | None, open_browser: bool) -> int:
     try:
         return _start(home, port, open_browser)
     finally:
-        for name in AICLI_ENV:  # this start's entrance only; nothing outlives it
+        for name in llm.AICLI_ENV:  # this start's entrance only; nothing outlives it
             os.environ.pop(name, None)
         lock.release()
 
@@ -216,8 +191,8 @@ def _start(home: Path, wanted: int | None, open_browser: bool) -> int:
         return 1
     token = secrets.token_urlsafe(32)
     # Read by the roles file's aicli provider (base_url_env, api_key_env); this process only.
-    os.environ["BANYAN_AICLI_BASE_URL"] = f"{_base(port).rstrip('/')}{LOCAL_AICLI}/v1"
-    os.environ["BANYAN_AICLI_TOKEN"] = token
+    os.environ[llm.AICLI_BASE_URL_ENV] = f"{_base(port).rstrip('/')}{LOCAL_AICLI}/v1"
+    os.environ[llm.AICLI_TOKEN_ENV] = token
     try:
         settings = Settings(_env_file=env)
     except ValidationError as exc:
@@ -227,21 +202,19 @@ def _start(home: Path, wanted: int | None, open_browser: bool) -> int:
         settings = settings.model_copy(update={"frontend_dist": default_frontend_dist()})
     entrance: ASGIApp | None = None
     upstreams: Upstreams | None = None
+    client: RoleClient | None = None
+    chooser: LocalLlmChoice | None = None
     if not settings.fakes:
         prepared = _aicli_entrance(home, settings, port, token)
         if isinstance(prepared, int):
             return prepared
-        entrance, upstreams = prepared
+        entrance, upstreams, client, chooser = prepared
     ensure_schema(settings.database_url, settings.db_schema)
-    app = create_app(settings, aicli_local=entrance)
+    app = create_app(settings, llm=client, aicli_local=entrance, llm_choice=chooser)
     url = f"{_base(port)}#token={settings.api_token.get_secret_value()}"
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     _interrupt_on_terminate()
     return asyncio.run(_serve(server, home, port, url, open_browser, upstreams))
-
-
-def _windows() -> bool:
-    return sys.platform == "win32"
 
 
 def _interrupt_on_terminate() -> None:

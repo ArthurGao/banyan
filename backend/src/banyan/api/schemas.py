@@ -23,6 +23,7 @@ from banyan.models import (
     TopicStatus,
 )
 from banyan.pipeline.events import PathEntry
+from banyan.services.llm_choice import Cli
 from banyan.services.notes import NotesContent
 
 
@@ -361,3 +362,27 @@ class MetaOut(BaseModel):
     edition: Literal["server", "client"]
     memory_editing: bool = Field(description="Memories can be written and edited by hand")
     web_search: bool = Field(description="A search provider is configured")
+    llm_choice: bool = Field(description="The AI that answers can be chosen in Settings")
+
+
+class CliOptionOut(BaseModel):
+    id: Cli
+    label: str
+    strong_model: str = Field(description="Writes outlines, explanations and answers")
+    cheap_model: str = Field(description="Judges, notes and drafts")
+    ready: bool = Field(description="Installed and signed in to the subscription")
+    problems: list[str] = Field(description="Why it is not ready, as the CLI's checks say")
+    warning: str | None = Field(description="Shown before choosing it (Gemini: Google's terms)")
+
+
+class LlmChoiceOut(BaseModel):
+    chosen: Cli
+    gemini_warning_accepted: bool
+    options: list[CliOptionOut]
+
+
+class LlmChoiceIn(BaseModel):
+    cli: Cli
+    accept_gemini_warning: bool = Field(
+        default=False, description="The learner accepted Google's risk (needed once for Gemini)"
+    )

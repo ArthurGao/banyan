@@ -48,7 +48,9 @@ async def test_meta_on_the_server_edition(migrated_url: str) -> None:
     app = create_app(settings_for(migrated_url), llm=FakeLLM().client())
     async with app_client(app, token=API_TOKEN) as http:
         meta = (await http.get("/v1/meta")).json()
-    assert meta == {"edition": "server", "memory_editing": False, "web_search": False}
+    assert meta == {
+        "edition": "server", "memory_editing": False, "web_search": False, "llm_choice": False
+    }  # fmt: skip
     assert not issubclass(HttpStewardClient, MemoryEditor)  # steward's client neither
 
 
@@ -68,7 +70,9 @@ async def test_meta_on_the_client_edition(migrated_url: str, tmp_path: Path) -> 
     )
     async with app_client(app, token=API_TOKEN) as http:
         meta = await http.get("/v1/meta", headers={"Host": "localhost"})
-        assert meta.json() == {"edition": "client", "memory_editing": True, "web_search": False}
+        assert meta.json() == {
+            "edition": "client", "memory_editing": True, "web_search": False, "llm_choice": False
+        }  # fmt: skip
 
 
 async def test_meta_needs_the_token(migrated_url: str) -> None:

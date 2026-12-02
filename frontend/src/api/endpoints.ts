@@ -14,6 +14,8 @@ import type {
   HealthOut,
   MemoryOut,
   MemoryPageOut,
+  LlmChoiceIn,
+  LlmChoiceOut,
   MetaOut,
   MessageOut,
   NodeCreate,
@@ -114,6 +116,8 @@ export const api = {
     request<MemoryOut>('PATCH', `/v1/memory/${id}`, change),
   addMemory: (content: string) => request<MemoryOut>('POST', '/v1/memory', { content }),
   meta: () => request<MetaOut>('GET', '/v1/meta'),
+  llmChoice: () => request<LlmChoiceOut>('GET', '/v1/settings/llm'),
+  chooseLlm: (body: LlmChoiceIn) => request<LlmChoiceOut>('PUT', '/v1/settings/llm', body),
   deleteMemory: (id: string) => request<undefined>('DELETE', `/v1/memory/${id}`),
   candidates: () => request<CandidatePageOut>('GET', `/v1/memory/candidates${q({ limit: 50 })}`),
   decideCandidate: (id: string, decision: 'accept' | 'reject', note: string | null) =>

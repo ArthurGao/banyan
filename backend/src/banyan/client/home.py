@@ -1,6 +1,6 @@
 """Where the client edition keeps its data, and its first start: `banyan.env` (settings with a fresh
-API token) and `roles.yaml` (from the template in this package) are written once and never
-overwritten, so the learner may edit both."""
+API token) and `models.yaml` (each AI CLI's models, from the template in this package) are written
+once and never overwritten, so the learner may edit both."""
 
 import os
 import secrets
@@ -10,7 +10,7 @@ from pathlib import Path
 import platformdirs
 
 ENV_FILE = "banyan.env"
-ROLES_FILE = "roles.yaml"
+MODELS_FILE = "models.yaml"
 
 
 def data_dir() -> Path:
@@ -26,10 +26,9 @@ def prepare(home: Path) -> Path:
     """The data folder ready for a start; returns the settings file to load. Called while holding
     the folder's instance lock, so two starts never write these at once."""
     home.mkdir(parents=True, exist_ok=True)
-    roles = home / ROLES_FILE
-    if not roles.exists():
-        template = resources.files("banyan.client").joinpath(ROLES_FILE).read_text(encoding="utf-8")
-        write_private(roles, template)
+    models = home / MODELS_FILE
+    if not models.exists():
+        write_private(models, models_template())
     env = home / ENV_FILE
     if not env.exists():
         values = {
@@ -37,12 +36,15 @@ def prepare(home: Path) -> Path:
             "BANYAN_DATABASE_URL": f"sqlite+aiosqlite:///{home / 'banyan.db'}",
             "BANYAN_API_TOKEN": secrets.token_urlsafe(32),
             "BANYAN_KNOWLEDGE_DIR": str(home / "knowledge"),
-            "BANYAN_ROLES_FILE": str(roles),
         }
         lines = ["# Banyan client edition (design §14). Written on the first start; edit freely."]
         lines += [f"{name}={_dotenv(value)}" for name, value in values.items()]
         write_private(env, "\n".join(lines) + "\n")  # the token is a secret
     return env
+
+
+def models_template() -> str:
+    return resources.files("banyan.client").joinpath(MODELS_FILE).read_text(encoding="utf-8")
 
 
 def _dotenv(value: str) -> str:

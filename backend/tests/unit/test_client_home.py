@@ -21,11 +21,12 @@ def test_prepare_writes_a_client_env_once(tmp_path: Path) -> None:
     assert values["BANYAN_DATABASE_URL"] == f"sqlite+aiosqlite:///{tmp_path / 'banyan.db'}"
     assert values["BANYAN_KNOWLEDGE_DIR"] == str(tmp_path / "knowledge")
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
-    assert (tmp_path / "roles.yaml").exists()
-    (tmp_path / "roles.yaml").write_text("edited by hand", encoding="utf-8")
+    assert (tmp_path / "models.yaml").exists()
+    assert "BANYAN_ROLES_FILE" not in values  # the client edition's roles follow the choice (C5)
+    (tmp_path / "models.yaml").write_text("edited by hand", encoding="utf-8")
     prepare(tmp_path)
     assert env.read_text(encoding="utf-8") == first
-    assert (tmp_path / "roles.yaml").read_text(encoding="utf-8") == "edited by hand"
+    assert (tmp_path / "models.yaml").read_text(encoding="utf-8") == "edited by hand"
 
 
 def test_each_home_gets_its_own_token(tmp_path: Path) -> None:
@@ -39,7 +40,7 @@ def test_client_settings_from_the_prepared_env(tmp_path: Path) -> None:
     settings = Settings(_env_file=prepare(tmp_path))
     assert settings.edition == "client"
     assert settings.knowledge_dir == tmp_path / "knowledge"
-    assert settings.roles_file == tmp_path / "roles.yaml"
+    assert settings.roles_file is None  # roles come from models.yaml and the choice (C5)
 
 
 @pytest.mark.parametrize(
