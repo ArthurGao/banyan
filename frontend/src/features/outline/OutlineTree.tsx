@@ -1,7 +1,8 @@
 // The outline tree (design §11.2): numbered 1 / 1.2 / 1.2.3, progress marks, explanation state;
 // arrow keys move between nodes (frontend rule 6). In edit mode each node has a menu (rename, add
-// child, insert prerequisite, move up / down, delete) and a drag handle to reorder among siblings.
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+// child, insert prerequisite, move up / down, promote / demote, delete), Alt+Shift+arrows do the
+// moves (OneNote), and a drag handle moves it anywhere: sideways to change its level (Notion).
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +10,7 @@ import { CornerDownRight, GripVertical, Loader2, MoreHorizontal } from 'lucide-r
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import type { BranchOut, NodeOut, NodeStatus } from '@/api/generated'
+import type { BranchOut, NodeOut, NodeStatus, TopicDetail } from '@/api/generated'
 import { api } from '@/api/endpoints'
 import { QueryError } from '@/components/QueryState'
 import { Badge } from '@/components/ui/badge'
@@ -19,9 +20,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { MAX_DEPTH, buildTree, siblingsOf, type ExplanationState, type TreeNode } from '@/lib/outline'
+import { applyMove, buildTree, demoteTarget, descendants, flatten, projectDrop, promoteTarget, siblingsOf, type ExplanationState, type Placement, type TreeNode } from '@/lib/outline'
 import { toastError } from '@/lib/errors'
-import { refreshTopic } from '@/lib/queries'
+import { keys, refreshTopic } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 
@@ -43,6 +44,19 @@ interface Props {
   /** Background generation state per node (generation runs, design §11.2). */
   explanation?: Record<string, ExplanationState>
   onRetry?: ((nodeId: string) => void) | undefined
+  /** How many levels the outline may have (`TopicDetail.max_levels`). */
+  maxLevels: number
+}
+
+/** One level of indentation, in rem; the drag turns sideways pixels into levels with it. */
+const INDENT_REM = 1.125
+const INDENT_PX = INDENT_REM * 16
+
+interface Drag {
+  id: string
+  overId: string
+  /** Whole indents dragged sideways: the drag re-renders only when this or `overId` changes. */
+  levels: number
 }
 
 type Editing =
@@ -50,37 +64,72 @@ type Editing =
   | { kind: 'add'; parentId: string | null; position: number | null; origin: 'user' | 'prerequisite' }
   | { kind: 'delete'; node: NodeOut }
 
-export function OutlineTree({ topicId, nodes, activeNodeId, branches = [], activeBranchId, editable = false, explanation = {}, onRetry }: Props) {
+export function OutlineTree({ topicId, nodes, activeNodeId, branches = [], activeBranchId, editable = false, explanation = {}, onRetry, maxLevels }: Props) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const tree = buildTree(nodes)
   const active = nodes.find((n) => n.id === activeNodeId)
   const refresh = () => refreshTopic(queryClient, topicId).then(() => undefined)
 
   const move = useMutation({
-    mutationFn: ({ id, parentId, position }: { id: string; parentId: string | null; position: number }) =>
-      api.moveNode(id, { parent_id: parentId, position }),
-    onSettled: refresh,
+    mutationFn: ({ id, parentId, position }: Placement & { id: string }) => api.moveNode(id, { parent_id: parentId, position }),
+    // The move shows at once in the topic's cache; the server's outline replaces it when it settles.
+    // A failure is not rolled back to a snapshot, which would also undo a later move still on its
+    // way: the refresh brings the server's outline.
+    onMutate: async ({ id, parentId, position }) => {
+      await queryClient.cancelQueries({ queryKey: keys.topic(topicId) })
+      queryClient.setQueryData<TopicDetail>(keys.topic(topicId), (d) => d && { ...d, nodes: applyMove(d.nodes, id, parentId, position) })
+    },
     onError: toastError,
+    onSettled: refresh,
   })
+  const moveTo = (id: string, to: Placement | null) => {
+    const node = nodes.find((n) => n.id === id)
+    if (to && node && (to.parentId !== node.parent_id || to.position !== node.position)) move.mutate({ id, ...to })
+  }
+  const step = (id: string, delta: number) => {
+    const node = nodes.find((n) => n.id === id)
+    if (!node) return
+    const position = node.position + delta
+    if (position >= 0 && position < siblingsOf(nodes, id).length) moveTo(id, { parentId: node.parent_id, position })
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return
-    const a = nodes.find((n) => n.id === active.id)
-    const o = nodes.find((n) => n.id === over.id)
-    if (!a || a.parent_id !== o?.parent_id) return // reorder among siblings only
-    const order = siblingsOf(nodes, a.id)
-    move.mutate({ id: a.id, parentId: a.parent_id, position: order.findIndex((n) => n.id === o.id) })
+  const onDragStart = ({ active }: DragStartEvent) => { setDrag({ id: String(active.id), overId: String(active.id), levels: 0 }) }
+  const onDrag = ({ active, over, delta }: DragMoveEvent) => {
+    const next = { id: String(active.id), overId: String(over?.id ?? active.id), levels: Math.round(delta.x / INDENT_PX) }
+    setDrag((d) => (d?.id === next.id && d.overId === next.overId && d.levels === next.levels ? d : next))
+  }
+  const projection = drag && projectDrop(nodes, drag.id, drag.overId, drag.levels, 1, maxLevels)
+  const onDragEnd = () => {
+    if (drag) moveTo(drag.id, projection)
+    setDrag(null)
   }
 
   // Arrow keys move focus between the links, nodes and their branches (a flat list in reading order).
+  // In edit mode Alt+Shift+arrows move the focused node: left / right a level, up / down a place.
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.nodeId
+    if (editable && e.altKey && e.shiftKey && focused) {
+      const moves: Record<string, () => void> = {
+        ArrowLeft: () => { moveTo(focused, promoteTarget(nodes, focused)) },
+        ArrowRight: () => { moveTo(focused, demoteTarget(nodes, focused, maxLevels)) },
+        ArrowUp: () => { step(focused, -1) },
+        ArrowDown: () => { step(focused, 1) },
+      }
+      const run = moves[e.key]
+      if (run) {
+        run()
+        e.preventDefault()
+      }
+      return
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
     const links = [...(listRef.current?.querySelectorAll<HTMLAnchorElement>('a[data-node-link]') ?? [])]
     const i = links.indexOf(document.activeElement as HTMLAnchorElement)
@@ -89,39 +138,50 @@ export function OutlineTree({ topicId, nodes, activeNodeId, branches = [], activ
     e.preventDefault()
   }
 
-  const renderLevel = (level: TreeNode[]): ReactNode => (
-    <SortableContext items={level.map((t) => t.node.id)} strategy={verticalListSortingStrategy}>
-      {level.map((item) => (
-        <Row
-          key={item.node.id}
-          item={item}
-          topicId={topicId}
-          active={item.node.id === activeNodeId}
-          branches={editable ? [] : branches.filter((b) => b.node_id === item.node.id)}
-          activeBranchId={activeBranchId}
-          editable={editable}
-          state={explanation[item.node.id]}
-          onRetry={onRetry}
-          onEdit={setEditing}
-          onMove={(delta) => {
-            const order = siblingsOf(nodes, item.node.id)
-            const at = order.findIndex((n) => n.id === item.node.id)
-            const position = at + delta
-            if (position >= 0 && position < order.length) move.mutate({ id: item.node.id, parentId: item.node.parent_id, position })
-          }}
-        >
-          {item.children.length > 0 && <ul role="group">{renderLevel(item.children)}</ul>}
-        </Row>
-      ))}
-    </SortableContext>
+  const row = (item: TreeNode, children: ReactNode = null) => (
+    <Row
+      key={item.node.id}
+      item={item}
+      topicId={topicId}
+      active={item.node.id === activeNodeId}
+      branches={editable ? [] : branches.filter((b) => b.node_id === item.node.id)}
+      activeBranchId={activeBranchId}
+      editable={editable}
+      state={explanation[item.node.id]}
+      onRetry={onRetry}
+      onEdit={setEditing}
+      onMove={(delta) => { step(item.node.id, delta) }}
+      // While dragged, the row sits at the level it would land on (dimmed where it cannot land).
+      depth={drag?.id === item.node.id ? (projection?.depth ?? item.node.depth) : item.node.depth}
+      dropRefused={drag?.id === item.node.id && !projection}
+      // Only the edit menu offers them.
+      promote={editable ? promoteTarget(nodes, item.node.id) : null}
+      demote={editable ? demoteTarget(nodes, item.node.id, maxLevels) : null}
+      canAddChild={item.node.depth < maxLevels - 1}
+      onPlace={(to) => { moveTo(item.node.id, to) }}
+    >
+      {children}
+    </Row>
   )
+  const renderLevel = (level: TreeNode[]): ReactNode =>
+    level.map((item) => row(item, item.children.length > 0 && <ul role="group">{renderLevel(item.children)}</ul>))
+  // Editing: one flat sortable list in reading order, so a node can be dropped on any level; the
+  // dragged node's subtree is hidden while it moves with it.
+  const hidden = new Set(drag ? descendants(nodes, drag.id).map((n) => n.id) : [])
+  const flat = editable ? flatten(tree).filter((t) => !hidden.has(t.node.id)) : []
 
   return (
     <nav aria-label={t('outline.title')}>
       {nodes.length === 0 && <p className="text-sm text-muted-foreground">{t('outline.empty')}</p>}
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragMove={onDrag} onDragEnd={onDragEnd} onDragCancel={() => { setDrag(null) }}>
         <ul ref={listRef} role="tree" aria-label={t('outline.title')} onKeyDown={onKeyDown} className="text-sm">
-          {renderLevel(tree)}
+          {editable ? (
+            <SortableContext items={flat.map((item) => item.node.id)} strategy={verticalListSortingStrategy}>
+              {flat.map((item) => row(item))}
+            </SortableContext>
+          ) : (
+            renderLevel(tree)
+          )}
         </ul>
       </DndContext>
       {editable && (
@@ -156,6 +216,12 @@ function Row({
   onRetry,
   onEdit,
   onMove,
+  depth,
+  dropRefused,
+  promote,
+  demote,
+  canAddChild,
+  onPlace,
   children,
 }: {
   item: TreeNode
@@ -168,6 +234,12 @@ function Row({
   onRetry: ((nodeId: string) => void) | undefined
   onEdit: (e: Editing) => void
   onMove: (delta: number) => void
+  depth: number
+  dropRefused: boolean
+  promote: Placement | null
+  demote: Placement | null
+  canAddChild: boolean
+  onPlace: (to: Placement | null) => void
   children: ReactNode
 }) {
   const { t } = useTranslation()
@@ -176,11 +248,11 @@ function Row({
   const style = { transform: CSS.Transform.toString(transform), transition }
   // On a branch's page the branch is the current page; its node stays highlighted as where it is.
   const onBranch = branches.some((b) => b.id === activeBranchId)
-  const indent = 0.375 + node.depth * 1.125
+  const indent = 0.375 + depth * INDENT_REM
   return (
     <li ref={setNodeRef} style={style} role="treeitem" aria-level={node.depth + 1} aria-selected={active} aria-current={active && !onBranch ? 'page' : undefined}>
       <div
-        className={cn('group flex items-center gap-1 rounded-md pr-1', active && 'font-semibold text-foreground', active && !onBranch && 'bg-kb-soft', isDragging && 'opacity-60')}
+        className={cn('group flex items-center gap-1 rounded-md pr-1', active && 'font-semibold text-foreground', active && !onBranch && 'bg-kb-soft', isDragging && 'opacity-60 outline-1 outline-dashed outline-kb', dropRefused && 'opacity-30')}
         style={{ paddingLeft: `${indent}rem` }}
       >
         {editable && (
@@ -190,11 +262,12 @@ function Row({
         )}
         <Link
           data-node-link
+          data-node-id={node.id}
           to={`/topics/${topicId}/nodes/${node.id}`}
           className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-1 py-1 pointer-coarse:min-h-11"
           title={node.summary ?? undefined}
         >
-          <span className="w-7 shrink-0 text-xs text-muted-foreground tabular-nums">{item.number}</span>
+          <span className="min-w-7 shrink-0 text-xs text-muted-foreground tabular-nums">{item.number}</span>
           <span aria-hidden data-status={node.status} className={cn('size-2.5 shrink-0 rounded-full border-[1.5px]', DOT[node.status])} />
           <span className="min-w-0 flex-1 truncate">{node.title}</span>
           <span className="sr-only">{t(`outline.status.${node.status}`)}</span>
@@ -226,7 +299,7 @@ function Row({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => { onEdit({ kind: 'rename', node }); }}>{t('outline.rename')}</DropdownMenuItem>
-              {node.depth < MAX_DEPTH - 1 && (
+              {canAddChild && (
                 <DropdownMenuItem onSelect={() => { onEdit({ kind: 'add', parentId: node.id, position: null, origin: 'user' }); }}>{t('outline.addChild')}</DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={() => { onEdit({ kind: 'add', parentId: node.parent_id, position: node.position, origin: 'prerequisite' }); }}>
@@ -234,6 +307,8 @@ function Row({
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { onMove(-1); }}>{t('outline.moveUp')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { onMove(1); }}>{t('outline.moveDown')}</DropdownMenuItem>
+              <DropdownMenuItem disabled={!promote} onSelect={() => { onPlace(promote); }}>{t('outline.promote')}</DropdownMenuItem>
+              <DropdownMenuItem disabled={!demote} onSelect={() => { onPlace(demote); }}>{t('outline.demote')}</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => { onEdit({ kind: 'delete', node }); }}>
                 {t('outline.deleteNode')}
@@ -346,3 +421,4 @@ function EditDialog({ topicId, editing, onClose, onDone }: { topicId: string; ed
     </Dialog>
   )
 }
+

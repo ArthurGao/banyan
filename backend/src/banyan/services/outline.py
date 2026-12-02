@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from banyan.errors import Unprocessable
 from banyan.ids import uuid7
 from banyan.models import Branch, JobKind, Message, Node, NodeOrigin, enqueue
-from banyan.models.tables import MAX_DEPTH
+from banyan.models.tables import DEPTH_CEILING
 from banyan.services.lookup import get_or_404
 
 Siblings = dict[uuid.UUID | None, list[Node]]
@@ -47,12 +47,14 @@ async def add_node(
     parent_id: uuid.UUID | None,
     position: int | None,
     origin: NodeOrigin,
+    max_levels: int,
     commit: bool = True,
 ) -> Node:
-    """`commit=False`: flushed only, for a caller that commits it with more (quick ask)."""
+    """`commit=False`: flushed only, for a caller that commits it with more (quick ask).
+    `max_levels`: BANYAN_OUTLINE_MAX_LEVELS."""
     nodes = await topic_nodes(s, topic_id)
-    by_id = {n.id: n for n in nodes}
-    depth = _child_depth(by_id, parent_id)
+    depth = _child_depth({n.id: n for n in nodes}, parent_id)
+    _check_depth(depth - 1, shift=1, max_levels=max_levels)
     siblings = _siblings(nodes)[parent_id]
     node = Node(
         topic_id=topic_id, parent_id=parent_id, depth=depth, title=title, summary=summary,
@@ -75,8 +77,12 @@ async def update_node(s: AsyncSession, node_id: uuid.UUID, changes: dict[str, ob
 
 
 async def move_node(
-    s: AsyncSession, node_id: uuid.UUID, *, parent_id: uuid.UUID | None, position: int
-) -> Node:
+    s: AsyncSession, node_id: uuid.UUID, *, parent_id: uuid.UUID | None, position: int,
+    max_levels: int,
+) -> Node:  # fmt: skip
+    """Moves the node with its subtree. Refused only when it would put a node deeper than
+    `max_levels` allows: nodes left on a deeper level by a lowered limit can still be reordered
+    (owner 2026-12-03)."""
     node = await get_node(s, node_id)
     nodes = await topic_nodes(s, node.topic_id)  # `node` is the same object (identity map)
     siblings = _siblings(nodes)
@@ -84,8 +90,7 @@ async def move_node(
     if parent_id is not None and (parent_id == node_id or parent_id in below):
         raise Unprocessable("a node cannot move under itself")
     shift = _child_depth({n.id: n for n in nodes}, parent_id) - node.depth
-    if max(n.depth for n in [node, *below.values()]) + shift > MAX_DEPTH:
-        raise Unprocessable(f"the outline is at most {MAX_DEPTH + 1} levels deep")
+    _check_depth(max(n.depth for n in [node, *below.values()]), shift=shift, max_levels=max_levels)
 
     old = siblings[node.parent_id]
     old.remove(node)
@@ -152,8 +157,8 @@ async def replace_outline(
 
     def place(item: OutlineItem, parent: Node | None, position: int) -> None:
         depth = 0 if parent is None else parent.depth + 1
-        if depth > MAX_DEPTH:
-            return  # deeper levels are dropped: the outline is at most three levels
+        if depth > DEPTH_CEILING:
+            return  # deeper than the database allows (the generation schema stops at three levels)
         node = Node(
             topic_id=topic_id, parent_id=parent.id if parent else None, depth=depth,
             position=position, title=item.title, summary=item.summary, origin=NodeOrigin.OUTLINE,
@@ -203,9 +208,14 @@ def _child_depth(by_id: dict[uuid.UUID, Node], parent_id: uuid.UUID | None) -> i
     parent = by_id.get(parent_id)
     if parent is None:
         raise Unprocessable(f"parent {parent_id} is not a node of this topic")
-    if parent.depth >= MAX_DEPTH:
-        raise Unprocessable(f"the outline is at most {MAX_DEPTH + 1} levels deep")
     return parent.depth + 1
+
+
+def _check_depth(deepest: int, *, shift: int, max_levels: int) -> None:
+    """Refuses a change that takes a node deeper than `max_levels` allows. A change that makes
+    nothing deeper passes even when a lowered limit left nodes below it (owner 2026-12-03)."""
+    if shift > 0 and deepest + shift >= max_levels:
+        raise Unprocessable(f"the outline is at most {max_levels} levels deep")
 
 
 def _siblings(nodes: list[Node]) -> Siblings:

@@ -27,7 +27,7 @@ nav.toc ul { margin: .25rem 0; padding-left: 0; list-style: none; }
 nav.toc .num { display: inline-block; min-width: 3rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 nav.toc a { color: var(--accent); text-decoration: none; }
 section.node { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1.5rem; }
-section.depth-1, section.depth-2 { margin-left: 1rem; }
+section.depth-1, section.depth-2, section.depth-3 { margin-left: 1rem; }
 .summary { color: var(--muted); font-style: italic; }
 details { background: var(--panel); border: 1px solid var(--border); border-radius: .5rem;
   padding: .5rem .75rem; margin: .5rem 0; }
@@ -60,7 +60,7 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .85rem; border-top: 1
 </nav>
 {% for anchor, node, number in nodes %}
 <section class="node depth-{{ node.depth }}" id="{{ anchor }}">
-{% if node.depth == 0 %}<h2>{{ node.title }}</h2>{% elif node.depth == 1 %}<h3>{{ node.title }}</h3>{% else %}<h4>{{ node.title }}</h4>{% endif %}
+<h{{ node.depth + 2 }}>{{ node.title }}</h{{ node.depth + 2 }}>
 {% if node.summary %}<p class="summary">{{ node.summary }}</p>{% endif %}
 {% if node.notes %}
 {% if node.notes.summary %}{{ node.notes.summary | markdown | safe }}{% endif %}

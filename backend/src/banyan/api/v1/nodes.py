@@ -4,7 +4,7 @@ from fastapi import APIRouter, status
 from sse_starlette import EventSourceResponse
 
 from banyan.api import sse
-from banyan.api.deps import AnswerRuntime, Session
+from banyan.api.deps import AnswerRuntime, MaxLevels, Session
 from banyan.api.schemas import (
     BranchCreate,
     BranchOut,
@@ -42,8 +42,10 @@ async def update_node(node_id: uuid.UUID, body: NodePatch, s: Session) -> NodeOu
 
 
 @router.post("/nodes/{node_id}/move")
-async def move_node(node_id: uuid.UUID, body: NodeMove, s: Session) -> NodeOut:
-    node = await outline.move_node(s, node_id, parent_id=body.parent_id, position=body.position)
+async def move_node(node_id: uuid.UUID, body: NodeMove, s: Session, levels: MaxLevels) -> NodeOut:
+    node = await outline.move_node(
+        s, node_id, parent_id=body.parent_id, position=body.position, max_levels=levels
+    )
     return NodeOut.model_validate(node)
 
 

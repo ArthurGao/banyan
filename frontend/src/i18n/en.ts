@@ -85,6 +85,8 @@ export const en: Messages = {
     dragHandle: 'Drag to reorder',
     moveUp: 'Move up',
     moveDown: 'Move down',
+    promote: 'Promote',
+    demote: 'Demote',
     status: { not_started: 'Not started', learning: 'Learning', done: 'Done' },
     branchesOf: 'Branches of {{title}}',
     explanation: { generating: 'Generating', failed: 'Failed, retry' },

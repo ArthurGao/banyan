@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request, status
 from sse_starlette import EventSourceResponse
 
 from banyan.api import sse
-from banyan.api.deps import AnswerRuntime, Session
+from banyan.api.deps import AnswerRuntime, MaxLevels, Session
 from banyan.api.schemas import (
     BranchOut,
     ClassifyIn,
@@ -50,7 +50,7 @@ async def list_topics(s: Session) -> list[TopicSummary]:
 
 
 @router.get("/topics/{topic_id}")
-async def get_topic(topic_id: uuid.UUID, s: Session) -> TopicDetail:
+async def get_topic(topic_id: uuid.UUID, s: Session, levels: MaxLevels) -> TopicDetail:
     topic = await topics.get_topic(s, topic_id)
     nodes = await outline.topic_nodes(s, topic_id)
     return TopicDetail(
@@ -58,6 +58,7 @@ async def get_topic(topic_id: uuid.UUID, s: Session) -> TopicDetail:
         nodes=[NodeOut.model_validate(n) for n in nodes],
         latest_run_id=await runs.latest_run_id(s, topic_id),
         branches=[BranchOut.model_validate(b) for b in await branches.topic_branches(s, topic_id)],
+        max_levels=levels,
     )
 
 
@@ -99,9 +100,9 @@ async def confirm_outline(topic_id: uuid.UUID, body: ConfirmOutline, s: Session)
 
 
 @router.post("/topics/{topic_id}/nodes", status_code=status.HTTP_201_CREATED)
-async def add_node(topic_id: uuid.UUID, body: NodeCreate, s: Session) -> NodeOut:
+async def add_node(topic_id: uuid.UUID, body: NodeCreate, s: Session, levels: MaxLevels) -> NodeOut:
     await topics.get_topic(s, topic_id)
-    node = await outline.add_node(s, topic_id, **body.model_dump())
+    node = await outline.add_node(s, topic_id, **body.model_dump(), max_levels=levels)
     return NodeOut.model_validate(node)
 
 
@@ -135,13 +136,13 @@ async def classify(
     responses={200: {"content": {"text/event-stream": {}}, "description": "as /branches/{id}/ask"}},
 )
 async def quick_ask_question(
-    topic_id: uuid.UUID, body: QuickAskIn, s: Session, rt: AnswerRuntime
+    topic_id: uuid.UUID, body: QuickAskIn, s: Session, rt: AnswerRuntime, levels: MaxLevels
 ) -> EventSourceResponse:
     """Quick ask, step 2: a new branch in `node_id`, or in `new_node` added now (origin
     question), and the answer streamed; the first `path` event names the node and branch."""
     offer = body.new_node
     inp = await quick_ask.start(
         s, topic_id, body.question, rt, node_id=body.node_id, allow_web=body.allow_web,
-        new_node=quick_ask.NewNode(**offer.model_dump()) if offer else None,
+        new_node=quick_ask.NewNode(**offer.model_dump()) if offer else None, max_levels=levels,
     )  # fmt: skip
     return sse.stream(answers.stream_answer(inp, rt))

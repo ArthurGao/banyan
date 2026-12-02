@@ -144,7 +144,7 @@ topics
   research_sources jsonb            -- 生成大纲时联网检索到的资料 [{url, title, fetched_at, summary}]，供所有节点讲解共享（B4）
 
 nodes
-  topic_id, parent_id (nullable), position (int), depth (0..2)
+  topic_id, parent_id (nullable), position (int), depth (0..3)   -- 上限由 BANYAN_OUTLINE_MAX_LEVELS（3 或 4，默认 3）定；数据库只拦 0..3
   title, summary
   status (not_started|learning|done)
   origin (outline|user|prerequisite|question)   -- 大纲生成 / 手动添加 / 插入的前置知识 / 由提问建议新增（§5.3）
@@ -234,8 +234,8 @@ exports
 
 1. **输入课题**：用户在对话框里输入要学什么，例如“我想学 Java”。
 2. **固定的几个澄清问题**：目标、当前水平、语言。问题由前端按固定顺序以对话气泡呈现，有默认值、可跳过，不调用 LLM；答案写入 `topics.goal / level / language`。
-3. **生成大纲**：`outline.generate`（强模型）返回结构化大纲：2–3 层、建议 6–15 个顶层节点，每个节点带一句 summary。配置了搜索 provider 时（B4 起）先联网**一次**（查询 `<标题> <目标> learning path`，6 条结果）检索课程大纲与权威资料，作为 `W#` 资料放进大纲 prompt，结果存入 `topics.research_sources`（重新生成时替换）；后面所有节点的讲解与提问都把这份资料放进初始上下文、`web_fetch` 白名单包含其 URL，不再逐节点重复检索同类内容。SSE `path` 多一步 `research`（`ok` / `unavailable`）。搜索失败不算大纲失败：照常生成，`research: unavailable`，`done.warnings=["research_unavailable"]`（与第 8 行同类的降级）。
-4. **编辑并确认大纲**：增删、重命名、拖动排序、插入前置节点（`origin=prerequisite`）。用户点“确认大纲”后 `outline_status=confirmed`。**确认之前不生成任何讲解**，避免为将被删改的节点花钱。
+3. **生成大纲**：`outline.generate`（强模型）返回结构化大纲：2–3 层（`BANYAN_OUTLINE_MAX_LEVELS=4` 时也只生成 3 层，第 4 层只能手动加或拖出来）、建议 6–15 个顶层节点，每个节点带一句 summary。配置了搜索 provider 时（B4 起）先联网**一次**（查询 `<标题> <目标> learning path`，6 条结果）检索课程大纲与权威资料，作为 `W#` 资料放进大纲 prompt，结果存入 `topics.research_sources`（重新生成时替换）；后面所有节点的讲解与提问都把这份资料放进初始上下文、`web_fetch` 白名单包含其 URL，不再逐节点重复检索同类内容。SSE `path` 多一步 `research`（`ok` / `unavailable`）。搜索失败不算大纲失败：照常生成，`research: unavailable`，`done.warnings=["research_unavailable"]`（与第 8 行同类的降级）。
+4. **编辑并确认大纲**：增删、重命名、拖动（可跨层）、升级 / 降级、插入前置节点（`origin=prerequisite`）。确认后在编辑模式里同样可以。用户点“确认大纲”后 `outline_status=confirmed`。**确认之前不生成任何讲解**，避免为将被删改的节点花钱。
 5. **选择讲解生成方式**（`topics.explain_mode`，之后可随时修改）：
 
 | 方式 | 行为 | 适合 |
@@ -704,7 +704,7 @@ error     {code, message}
 
 ### 11.2 关键交互
 
-- 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点；节点下缩进列出它的提问支线，点击直接进入，当前支线高亮，已关闭的弱化；编辑大纲时不显示支线（owner 2026-12-01）。
+- 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点；编辑模式下可跨层移动（owner 2026-12-03，参照 Notion / OneNote）：拖动时横向每移一格缩进升降一级，落点受上下两行和层数上限约束，不合法的位置放下无效；菜单有“升级”（移到原父节点之后，后面的兄弟节点留在原处）和“降级”（成为前一个兄弟节点的最后一个子节点），`Alt+Shift+←/→/↑/↓` 同样操作；移动先在界面上生效，服务器结果回来后替换。层数上限由 `BANYAN_OUTLINE_MAX_LEVELS` 决定（`GET /topics/{id}` 的 `max_levels`）；调低后已有的更深节点保留、可以重排，但任何移动都不能让节点变得比上限更深；节点下缩进列出它的提问支线，点击直接进入，当前支线高亮，已关闭的弱化；编辑大纲时不显示支线（owner 2026-12-01）。
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
 - 消息：来源徽章（KB / 模型 / 联网 / 混合）、引用列表、反馈按钮；流式输出时状态行显示当前步骤。
 - 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。
@@ -1112,6 +1112,19 @@ owner 2026-12-01：同时支持 server 版（现有部署）与 client 版——
   - Banyan 真实验收（源码启动，owner 的免费档）：设置页切到 Gemini 先 409 警告、接受后 `llm.json` 记下警告 id；大纲 19 s、讲解 44 s、提问 164 s
     （source `llm`），强/弱模型各在其位。**但 11 次角色调用里 3 次撞 60 s 的 `role_timeout`**（重试都成功；后台任务自动重试），Codex 稳定在
     5–25 s——像是免费档的限速，原因从这边测不出来。已定（owner 2026-12-03）：Gemini 的所有超时 ×3——角色调用 180 s、回答循环 540 s；超时倍数跟模型一起切换（`RoleModel.timeout_scale`）
+
+### 2026-12-03 — 大纲跨层拖拽与层数配置
+
+owner 2026-12-03 的决定：层数上限是全局的 `BANYAN_OUTLINE_MAX_LEVELS`（3 或 4，默认 3）；升级只带走自己的子树；确认后也能跨层移动；
+生成仍最多 3 层；调低上限不动已有数据。改了 §4（`depth` 范围，迁移 0011）、§5.1、§11.2。
+
+- [x] `BANYAN_OUTLINE_MAX_LEVELS`；迁移 0011（batch，两种方言）把 `node_depth` 约束放宽到 0..3；`add_node` / `move_node` / 快速提问新增节点按配置检查，只拒绝让节点变深而超限的移动
+- [x] `GET /topics/{id}` 带 `max_levels`；导出第 4 层用 `<h5>`、编号 `1.1.1.1`
+- [x] 前端：编辑模式扁平可排序列表，横向拖动改层级（`projectDrop`）；菜单“升级 / 降级”；`Alt+Shift+方向键`；乐观更新（`applyMove`）
+- [x] 验收（rebase 到 client 版之后）：后端 PostgreSQL 667、SQLite 667 通过（ruff、mypy、import-linter 全绿），前端 153 通过（typecheck、lint、build），e2e 12 通过（三个视口；新增"编辑大纲时把节点降一级"，桌面拖动、触屏用菜单）；迁移 0011 在 PG 测试 schema 上升级、降级、再升级通过，SQLite 由降到 baseline 再升回的测试覆盖；`BANYAN_OUTLINE_MAX_LEVELS=4` 下三个视口建出 4 层大纲并截图（编号 `1.3.1.1`，到上限后"降级"不可用）。
+- **收尾记录**：/simplify（四个角度）改了：乐观更新从组件状态挪进 TanStack 的主题缓存（前端规则 1）；拖动只在悬停行或横向层数变化时重渲染，去掉多余的 `onDragOver`；用导出的 `descendants` 替掉组件里的 `isBelow`，`siblingsOf` 与 `childrenOf` 合一；升级 / 降级目标只在编辑模式计算；`maxLevels` 改为必填（`TopicLayout` 也传）；后端深度检查收成一个 `_check_depth`，去掉重复的 `GENERATED_DEPTH`（生成的层数只由 schema 限制，`replace_outline` 只防数据库上限）；测试不再按标题回查 id。未改：`projectDrop` 每次重建阅读顺序、`buildTree` 不做 memo（大纲只有几十个节点）。
+  Codex review 四项：P2 一次移动失败时回滚到快照会抹掉之后还在途的移动——已修（先红后绿）：失败不回滚快照，由刷新带回服务器的大纲。驳回三项：P1"向下拖会落在目标行之后"——与 dnd-kit `arrayMove` 和排序动画显示的位置一致，不是错位；P1"深度数据可能不一致 / 跨主题移动"——跨主题父节点已返回 422，所有写入路径都维护 `depth`，`move_node` 改动前就信任它，Codex 未给出可复现场景；P2"缺组件级拖拽测试"——jsdom 没有布局，dnd-kit 的碰撞检测无法在组件测试中运行，真实拖拽由 Playwright 覆盖，落点规则由 `projectDrop` 单测覆盖。修复很小且不涉及 §4、§6、§8，没有再跑一次 Codex。
+  实现中发现并修的：拖动开始事件没有 `delta`，与拖动中共用处理函数会在开始时抛错（TypeScript 因方法参数双变没报）；第 4 层的编号 `1.3.1.1` 挤到进度点，编号列改为可伸展。
 
 ### 之后（v2 候选）
 

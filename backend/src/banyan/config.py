@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     frontend_dist: Path | None = None
     # Quick ask (design §5.3): below this confidence the learner is offered a new node.
     classify_threshold: float = Field(default=0.6, ge=0, le=1)
+    # How many levels the outline may have (design §4); generated outlines stay at three.
+    outline_max_levels: int = Field(default=3, ge=3, le=4)
     # Retrieval (design §6.2 step 3, §6.5): items kept and their estimated tokens.
     retrieve_top_k: int = Field(default=8, ge=1, le=50)
     context_budget: int = Field(default=3000, gt=0)

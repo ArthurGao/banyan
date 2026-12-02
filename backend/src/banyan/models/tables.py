@@ -41,7 +41,9 @@ from banyan.models.enums import (
 )
 from banyan.models.types import Json, StrList, UtcDateTime, UuidList
 
-MAX_DEPTH = 2  # nodes are at most three levels: depth 0..2
+# The deepest depth the database accepts (four levels); BANYAN_OUTLINE_MAX_LEVELS sets the limit
+# the outline is held to, 3 or 4 (design §4).
+DEPTH_CEILING = 3
 
 
 def partial_index(name: str, *columns: str, where: str, unique: bool = False) -> Index:
@@ -77,7 +79,7 @@ class Topic(Base):
 class Node(Base):
     __tablename__ = "nodes"
     __table_args__ = (
-        CheckConstraint(f"depth BETWEEN 0 AND {MAX_DEPTH}", name="node_depth"),
+        CheckConstraint(f"depth BETWEEN 0 AND {DEPTH_CEILING}", name="node_depth"),
         Index("ix_nodes_topic_parent_position", "topic_id", "parent_id", "position"),
     )
 

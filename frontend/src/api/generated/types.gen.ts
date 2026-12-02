@@ -1007,6 +1007,12 @@ export type TopicDetail = {
      */
     latest_run_id?: string | null;
     /**
+     * Max Levels
+     *
+     * How many levels the outline may have (BANYAN_OUTLINE_MAX_LEVELS, 3 or 4)
+     */
+    max_levels: number;
+    /**
      * Nodes
      *
      * The outline, flat: parent_id and position give the tree

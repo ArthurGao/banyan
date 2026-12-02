@@ -159,3 +159,29 @@ test('generate all with progress, then quick ask into a new node', async ({ page
   await noHorizontalScroll(page)
   await page.screenshot({ path: `test-results/quick-ask-${info.project.name}.png`, fullPage: true })
 })
+
+test('the outline editor moves a node a level down: by drag on a desktop, by its menu everywhere', async ({ page }, info) => {
+  await createTopic(page, `Nesting (${info.project.name})`)
+  const tree = page.locator('main [role=tree]')
+  const part2 = tree.getByRole('treeitem').filter({ hasText: 'Part 2: fake outline node' })
+  if (info.project.name === 'tablet-landscape') {
+    // Sideways by one indent (18px) and a little more, so it lands one level deeper (Notion).
+    const handle = part2.getByRole('button', { name: 'Drag to reorder' })
+    const box = await handle.boundingBox()
+    if (!box) throw new Error('the drag handle is not on screen')
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, { steps: 5 })
+    await page.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2, { steps: 5 })
+    await page.mouse.up()
+  } else {
+    await page.getByRole('button', { name: 'Edit: Part 2: fake outline node' }).click()
+    await page.getByRole('menuitem', { name: 'Demote' }).click()
+  }
+  // Part 2 is now the third child of Part 1, and takes its own children along.
+  await expect(tree.getByRole('link', { name: /^1\.3 Part 2: fake outline node/ })).toBeVisible()
+  await expect(tree.getByRole('link', { name: /^1\.3\.1 Part 2\.1/ })).toBeVisible()
+  await page.reload() // and the server kept it
+  await expect(page.locator('main [role=tree]').getByRole('link', { name: /^1\.3 Part 2: fake outline node/ })).toBeVisible()
+  await noHorizontalScroll(page)
+})

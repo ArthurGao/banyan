@@ -7,7 +7,16 @@ import httpx
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.models import Branch, BranchKind, Job, JobKind, Message, MessageRole, MessageStatus
-from tests.conftest import NOT_FRESH, Sessions, create_branch, create_node, create_topic, rows
+from tests.conftest import (
+    API_TOKEN,
+    NOT_FRESH,
+    Sessions,
+    client_for,
+    create_branch,
+    create_node,
+    create_topic,
+    rows,
+)
 
 
 async def _outline(api: httpx.AsyncClient, topic_id: str) -> list[tuple[str | None, int, int, str]]:
@@ -74,6 +83,102 @@ async def test_the_outline_is_at_most_three_levels(api: httpx.AsyncClient) -> No
     x1 = await create_node(api, topic["id"], "X1", parent_id=other["id"])
     moved = await api.post(f"/v1/nodes/{b['id']}/move", json={"parent_id": x1["id"], "position": 0})
     assert moved.status_code == 422
+
+
+async def test_four_levels_when_configured(migrated_url: str) -> None:
+    async with client_for(migrated_url, token=API_TOKEN, settings={"outline_max_levels": 4}) as api:
+        topic = await create_topic(api)
+        a = await create_node(api, topic["id"], "A")
+        b = await create_node(api, topic["id"], "B", parent_id=a["id"])
+        c = await create_node(api, topic["id"], "C", parent_id=b["id"])
+        d = await create_node(api, topic["id"], "D", parent_id=c["id"])
+        assert d["depth"] == 3
+        fifth = await api.post(
+            f"/v1/topics/{topic['id']}/nodes", json={"title": "E", "parent_id": d["id"]}
+        )
+        assert fifth.status_code == 422
+        assert "4 levels" in fifth.json()["detail"]
+        # A two-level subtree under a depth-1 node reaches the fourth level: allowed now.
+        x = await create_node(api, topic["id"], "X")
+        x1 = await create_node(api, topic["id"], "X1", parent_id=x["id"])
+        p = await create_node(api, topic["id"], "P")
+        await create_node(api, topic["id"], "P1", parent_id=p["id"])
+        moved = await api.post(
+            f"/v1/nodes/{p['id']}/move", json={"parent_id": x1["id"], "position": 0}
+        )
+        assert moved.status_code == 200, moved.text
+        # B with C and D under X1 would be five levels.
+        too_deep = await api.post(
+            f"/v1/nodes/{b['id']}/move", json={"parent_id": x1["id"], "position": 0}
+        )
+        assert too_deep.status_code == 422
+        detail = (await api.get(f"/v1/topics/{topic['id']}")).json()
+        assert detail["max_levels"] == 4
+        assert {n["title"]: n["depth"] for n in detail["nodes"]} == {
+            "A": 0, "B": 1, "C": 2, "D": 3, "X": 0, "X1": 1, "P": 2, "P1": 3,
+        }  # fmt: skip
+
+
+async def test_lowering_the_limit_keeps_deeper_nodes_but_allows_no_new_ones(
+    migrated_url: str,
+) -> None:
+    async with client_for(migrated_url, token=API_TOKEN, settings={"outline_max_levels": 4}) as api:
+        topic = await create_topic(api)
+        a = await create_node(api, topic["id"], "A")
+        b = await create_node(api, topic["id"], "B", parent_id=a["id"])
+        c = await create_node(api, topic["id"], "C", parent_id=b["id"])
+        await create_node(api, topic["id"], "D", parent_id=c["id"])
+        c2 = await create_node(api, topic["id"], "C2", parent_id=b["id"])
+    async with client_for(migrated_url, token=API_TOKEN) as api:  # back to three levels
+        detail = (await api.get(f"/v1/topics/{topic['id']}")).json()
+        assert detail["max_levels"] == 3
+        assert {n["title"]: n["depth"] for n in detail["nodes"]}["D"] == 3
+        added = await api.post(
+            f"/v1/topics/{topic['id']}/nodes", json={"title": "E", "parent_id": c2["id"]}
+        )
+        assert added.status_code == 422
+        # Moves that make nothing deeper still work: reordering A, or D among its siblings.
+        reordered = await api.post(
+            f"/v1/nodes/{a['id']}/move", json={"parent_id": None, "position": 0}
+        )
+        assert reordered.status_code == 200, reordered.text
+        d = next(n for n in detail["nodes"] if n["title"] == "D")
+        kept = await api.post(
+            f"/v1/nodes/{d['id']}/move", json={"parent_id": c["id"], "position": 0}
+        )
+        assert kept.status_code == 200, kept.text
+        deeper = await api.post(
+            f"/v1/nodes/{c2['id']}/move", json={"parent_id": c["id"], "position": 0}
+        )
+        assert deeper.status_code == 422
+
+
+async def test_promote_takes_only_its_subtree_and_demote_nests_it(api: httpx.AsyncClient) -> None:
+    topic = await create_topic(api)
+    a = await create_node(api, topic["id"], "A")
+    await create_node(api, topic["id"], "B")
+    a1 = await create_node(api, topic["id"], "A1", parent_id=a["id"])
+    a2 = await create_node(api, topic["id"], "A2", parent_id=a["id"])
+    a3 = await create_node(api, topic["id"], "A3", parent_id=a["id"])
+    await create_node(api, topic["id"], "A2a", parent_id=a2["id"])
+
+    # Promote A2: right after its parent A; A3 stays under A (OneNote, owner 2026-12-03).
+    promoted = await api.post(f"/v1/nodes/{a2['id']}/move", json={"parent_id": None, "position": 1})
+    assert promoted.status_code == 200, promoted.text
+    assert await _outline(api, topic["id"]) == [
+        (None, 0, 0, "A"),
+        (None, 0, 1, "A2"),
+        (None, 0, 2, "B"),
+        ("A", 1, 0, "A1"),
+        ("A", 1, 1, "A3"),
+        ("A2", 1, 0, "A2a"),
+    ]
+    # Demote A3: last child of the sibling before it, A1.
+    demoted = await api.post(
+        f"/v1/nodes/{a3['id']}/move", json={"parent_id": a1["id"], "position": 0}
+    )
+    assert demoted.status_code == 200, demoted.text
+    assert ("A1", 2, 0, "A3") in await _outline(api, topic["id"])
 
 
 async def test_moving_a_node_carries_its_subtree_and_renumbers(api: httpx.AsyncClient) -> None:

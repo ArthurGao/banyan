@@ -92,6 +92,9 @@ class TopicDetail(BaseModel):
         default_factory=list,
         description="The question branches under the topic's nodes, oldest first",
     )
+    max_levels: int = Field(
+        description="How many levels the outline may have (BANYAN_OUTLINE_MAX_LEVELS, 3 or 4)"
+    )
 
 
 class ConfirmOutline(BaseModel):

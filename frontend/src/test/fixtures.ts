@@ -11,7 +11,7 @@ const topicOut = {
   outline_status: 'confirmed', explain_mode: 'prefetch', created_at: '2026-11-01T00:00:00Z',
 } as const
 
-export const TOPIC: TopicDetail = { topic: topicOut, nodes: NODES, latest_run_id: null }
+export const TOPIC: TopicDetail = { topic: topicOut, nodes: NODES, latest_run_id: null, max_levels: 3 }
 export const SUMMARY: TopicSummary = { ...topicOut, nodes: 3, done: 0 }
 
 /** An SSE body as the backend writes it (api/sse.py). */

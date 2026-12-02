@@ -70,3 +70,12 @@ def user(request: Request) -> str:
 
 
 User = Annotated[str, Depends(user)]
+
+
+def max_levels(request: Request) -> int:
+    """BANYAN_OUTLINE_MAX_LEVELS: how deep the outline may go (design §4)."""
+    levels: int = request.app.state.settings.outline_max_levels
+    return levels
+
+
+MaxLevels = Annotated[int, Depends(max_levels)]

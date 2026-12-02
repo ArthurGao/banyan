@@ -55,6 +55,7 @@ export function TopicLayout() {
         <OutlineTree
           topicId={topicId}
           nodes={detail.nodes}
+          maxLevels={detail.max_levels}
           activeNodeId={nodeId}
           branches={detail.branches}
           activeBranchId={branchId}

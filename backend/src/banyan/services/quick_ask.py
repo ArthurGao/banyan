@@ -91,7 +91,7 @@ async def classify(
 
 async def start(
     s: AsyncSession, topic_id: uuid.UUID, question: str, rt: answers.Runtime, *,
-    node_id: uuid.UUID | None, new_node: NewNode | None, allow_web: bool,
+    node_id: uuid.UUID | None, new_node: NewNode | None, allow_web: bool, max_levels: int,
 ) -> AskInput:  # fmt: skip
     """The question in a new branch: under the node the learner chose, or under the node they
     confirmed adding (`origin=question`)."""
@@ -100,7 +100,7 @@ async def start(
         node = await outline.add_node(
             s, topic_id, title=new_node.title, summary=new_node.summary or None,
             parent_id=new_node.parent_id, position=new_node.position, origin=NodeOrigin.QUESTION,
-            commit=False,
+            max_levels=max_levels, commit=False,
         )  # fmt: skip
     else:
         assert node_id is not None

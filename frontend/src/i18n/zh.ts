@@ -85,6 +85,8 @@ export const zh = {
     dragHandle: '拖动排序',
     moveUp: '上移',
     moveDown: '下移',
+    promote: '升级',
+    demote: '降级',
     status: { not_started: '未开始', learning: '学习中', done: '已完成' },
     branchesOf: '「{{title}}」的支线',
     explanation: { generating: '生成中', failed: '失败 · 重试' },

@@ -137,3 +137,14 @@ def test_the_contents_number_nodes_like_the_app() -> None:
         ("2.1", "ClusterIP"), ("2.1.1", "kube-proxy"),
     ]  # fmt: skip
     assert "<ol>" not in toc  # no second, automatic numbering beside it
+
+
+def test_a_fourth_level_has_its_own_heading_and_number() -> None:
+    outline = [("Pods", 0), ("Networking", 1), ("Pod IPs", 2), ("CNI plugins", 3)]
+    nodes = [ExportNode(title, depth, None, None, 0) for title, depth in outline]
+    html = guide(nodes=nodes)
+    assert re.findall(r"<h([2-6])>([^<]+)</h\1>", html) == [
+        ("2", "Pods"), ("3", "Networking"), ("4", "Pod IPs"), ("5", "CNI plugins"),
+    ]  # fmt: skip
+    assert '<span class="num">1.1.1.1</span>' in html
+    assert "section.depth-3" in html  # indented like the levels above it

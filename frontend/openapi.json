@@ -1783,6 +1783,11 @@
             "description": "The topic's most recent generation run, finished or not",
             "title": "Latest Run Id"
           },
+          "max_levels": {
+            "description": "How many levels the outline may have (BANYAN_OUTLINE_MAX_LEVELS, 3 or 4)",
+            "title": "Max Levels",
+            "type": "integer"
+          },
           "nodes": {
             "description": "The outline, flat: parent_id and position give the tree",
             "items": {
@@ -1797,7 +1802,8 @@
         },
         "required": [
           "topic",
-          "nodes"
+          "nodes",
+          "max_levels"
         ],
         "title": "TopicDetail",
         "type": "object"

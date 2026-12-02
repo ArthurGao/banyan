@@ -112,7 +112,7 @@ export function TopicHome() {
           </Button>
         </div>
         {(editing || layout !== 'three') && (
-          <OutlineTree topicId={topic.id} nodes={detail.nodes} editable={editing} explanation={explanationStates(run)} />
+          <OutlineTree topicId={topic.id} nodes={detail.nodes} maxLevels={detail.max_levels} editable={editing} explanation={explanationStates(run)} />
         )}
       </section>
 

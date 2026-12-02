@@ -72,7 +72,7 @@ export function OutlineDraft({ detail, onConfirmed }: { detail: TopicDetail; onC
         </p>
       ))}
 
-      {!generating && <OutlineTree topicId={topicId} nodes={detail.nodes} editable />}
+      {!generating && <OutlineTree topicId={topicId} nodes={detail.nodes} maxLevels={detail.max_levels} editable />}
 
       <div className="mt-6 flex flex-wrap gap-2">
         {empty ? (

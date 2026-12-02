@@ -131,12 +131,14 @@ async def client_for(
     token: str | None = None,
     web: Web | None = None,
     steward: StewardClient | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """An in-process client of the app on `url`, with `steward` (default: an empty FakeSteward)
-    and `llm` (default: FakeLLM); no web unless `web` is given."""
+    and `llm` (default: FakeLLM); no web unless `web` is given. `settings` overrides fields of the
+    test settings."""
     app = create_app(
-        settings_for(url), steward=steward or FakeSteward(), llm=(llm or FakeLLM()).client(),
-        web=web,
+        settings_for(url).model_copy(update=settings or {}), steward=steward or FakeSteward(),
+        llm=(llm or FakeLLM()).client(), web=web,
     )  # fmt: skip
     async with app_client(app, token=token) as client:
         yield client
