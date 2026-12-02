@@ -126,7 +126,10 @@ def _entrance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: Checks) -
     monkeypatch.setattr(start, "read_checks", lambda *a, **k: checks)
     monkeypatch.setenv("BANYAN_AICLI_BASE_URL", "http://127.0.0.1:1/_aicli/v1")
     monkeypatch.setenv("BANYAN_AICLI_TOKEN", "t")
-    return start._aicli_entrance(tmp_path, Settings(api_token="x" * 32), 1, "t")
+    settings = Settings(
+        _env_file=None, api_token="x" * 32, database_url="sqlite+aiosqlite:///unused"
+    )  # not the developer's backend/.env: CI has none
+    return start._aicli_entrance(tmp_path, settings, 1, "t")
 
 
 @pytest.mark.parametrize(
