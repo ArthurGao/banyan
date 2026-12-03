@@ -7,6 +7,7 @@ import type * as Shiki from 'shiki'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { normalizeMath } from '@/lib/math'
 import { cn } from '@/lib/utils'
 
 // One import of Shiki for every code block.
@@ -61,7 +62,7 @@ export default memo(function MarkdownImpl({ text, className }: { text: string; c
   return (
     <div className={cn('prose-banyan', className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
-        {text}
+        {normalizeMath(text)}
       </ReactMarkdown>
     </div>
   )

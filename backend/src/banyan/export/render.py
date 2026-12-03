@@ -19,7 +19,9 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
-TEMPLATE_VERSION = "2"
+from banyan.export.math import normalize_math
+
+TEMPLATE_VERSION = "3"
 HERE = Path(__file__).parent
 KATEX = HERE / "assets" / "katex"
 
@@ -96,7 +98,7 @@ def _numbers(nodes: list[ExportNode]) -> list[str]:
 def markdown(text: str) -> str:
     """Notes Markdown to safe HTML: raw HTML is escaped by the parser, then nh3 removes anything
     outside the allow-list (links only to http, https, mailto)."""
-    html = _md().render(text or "")
+    html = _md().render(normalize_math(text or ""))
     return nh3.clean(
         html, tags=TAGS, attributes=ATTRIBUTES, url_schemes={"http", "https", "mailto"}
     )
