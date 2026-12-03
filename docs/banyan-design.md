@@ -134,7 +134,11 @@ flowchart LR
 所有表有 `id`（UUIDv7）、`created_at`、`updated_at`。
 
 ```
+projects                            -- 主题的分组（owner 2026-12-03）；只是 Banyan 的分组，不对应 steward 对象
+  title
+
 topics
+  project_id (nullable)             -- 所属 project；删除 project 时置空，主题保留（迁移 0012）
   title, goal, level (beginner|intermediate|advanced), language (zh|en|mixed)
   instructions        text          -- 用户手写的主题指令
   steward_collection_id  text       -- 每个主题一个 steward collection
@@ -303,7 +307,7 @@ AskRequest:
 
 每一步在 `path` 中记录 `{step, status, detail}`；下面写明每种情况是否执行该步。
 
-1. **scope**：组装检索范围与上下文骨架。范围依次为：当前节点（`collections=[本主题]`，`filters.tags=["node:<node_id>"]`）→ 本主题（`collections=[本主题]`，无 tag 过滤）→ 全部主题（`collections=[全部活跃主题]`）。每个范围是一次独立的 steward `retrieve` 调用（steward 不支持一次请求内的分层范围）。
+1. **scope**：组装检索范围与上下文骨架。范围依次为：当前节点（`collections=[本主题]`，`filters.tags=["node:<node_id>"]`）→ 本主题（`collections=[本主题]`，无 tag 过滤）→ 本 project（`collections=[同 project 的活跃主题]`，主题属于某个 project 时才有，2026-12-03）→ 全部主题（`collections=[全部活跃主题]`）。与上一个范围的 collection 集合相同的范围不再查（只有一个主题、project 里只有本主题、全部主题都在本 project 里）。每个范围是一次独立的 steward `retrieve` 调用（steward 不支持一次请求内的分层范围）。
 2. **freshness**（`judge.freshness`，便宜模型）：问题是否依赖时效信息（版本、价格、近期动态、“最新”）？是则标记 `needs_web`。`force_llm=true` 时跳过（重答不改变问题的时效性，沿用原消息 `path` 中的判定）。
 3. **retrieve**：**所有情况都执行**（包括 `needs_web` 与 `force_llm`，检索结果仍作为 compose 的初始上下文）。按范围由近到远依次调用 steward，`include_memory=true`，`format=context`，直到累计 `top_k` 条或达到 `BANYAN_CONTEXT_BUDGET`；记录每次的 `retrieval_id`。结果中 `kind=memory` 的条目只进上下文，不计入"检索到的知识"，也不作为引用。
    降级规则：steward 连接失败、超时、非 2xx，或响应 `degraded` 包含 `"kb"` → 本次 ask 视为 `retrieve: unavailable`，跳过 judge，直接进入 compose，上下文中只保留已拿到的 memory（若有）。`degraded` 只含 `"memory"` 不算降级。
@@ -515,6 +519,7 @@ provider 由配置决定（`BANYAN_SEARCH_PROVIDER`；**默认 Tavily**，owner 
 
 | Banyan | Steward |
 |---|---|
+| Project | 无（只是 Banyan 的分组；检索时把同 project 主题的 collection 名字组合成一个范围，§6.2） |
 | Topic | collection（每个主题一个，名字 `topic-<topic_id>`，检索按名字匹配；`review_policy` 见 §8.1） |
 | 节点问答、讲解 | KB entry。tags：`app:banyan`、`topic:<topic_id>`、`node:<node_id>`、`source:<kb\|llm\|web\|mixed>`、`author:ai`、`origin_message:<message_id>`；web 来源另加 `url:<url>`（每个 URL 一个 tag）、`fetched_at:<ISO date>`、`valid_to:<ISO date>`。`content` 正文末尾附一行 Markdown 来源列表，供人阅读与 MCP 消费者（§8.6） |
 | web 来源的有效期 | **v1 由 Banyan 自己过滤**。检索返回的 item 不带 tags（B0 spike），所以过滤靠 Banyan 自己的记录：`messages.valid_to` 已过的答案，其 `proposed_entry_ids` 在检索（含 `kb_search`）中被剔除，不计入 judge，并按条目入队 `kb_deprecate`（键 `kb_deprecate:expired:<entry_id>`）。tags 仍照写，供 MCP 读者与将来。steward 的 `EntryOut` 已有 `valid_to`，检索也按有效期窗口过滤（2026-11-12 核对），只缺 `EntryCreate` 能写入它；有了以后 Banyan 的过滤可删（§13） |
@@ -598,9 +603,13 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | GET | `/generation-runs/{id}` | 进度：各节点状态、`tokens_used`、run 状态（前端轮询） |
 | PATCH | `/generation-runs/{id}` | `{action: pause|resume|cancel, add_budget}`；已结束的 run 返回 409 |
 | POST | `/generation-runs/{id}/nodes/{node_id}/retry` | 单节点重试 |
-| GET | `/topics` | 主题列表（含进度） |
+| GET | `/topics` | 主题列表（含进度与 `project_id`） |
+| GET | `/projects` | project 列表（按创建时间；2026-12-03）。不带主题数：主题列表 `/topics` 带 `project_id`，前端据此分组计数 |
+| POST | `/projects` | 新建 project `{title}` |
+| PATCH | `/projects/{id}` | 重命名 `{title}` |
+| DELETE | `/projects/{id}` | 删除 project（204）；其中的主题保留，`project_id` 置空 |
 | GET | `/topics/{id}` | 主题详情 + 大纲树 + 节点状态 + `latest_run_id`（最近一次全部生成的 run，结束与否；刷新页面后前端据此取进度）+ `branches`（各节点的提问支线，按创建时间，不含 `main`；大纲栏据此在节点下列出支线，2026-12-01） |
-| PATCH | `/topics/{id}` | 修改标题、目标、水平、指令、状态、讲解生成方式（`explain_mode`，§5.1 第 5 步“之后可随时修改”） |
+| PATCH | `/topics/{id}` | 修改标题、目标、水平、指令、状态、讲解生成方式（`explain_mode`，§5.1 第 5 步“之后可随时修改”）、所属 project（`project_id`，null 表示移出；不存在的 project 422） |
 | DELETE | `/topics/{id}` | 删除主题（§4 一致性规则）；`?deprecate_entries=true` 时在同一事务里入队 `kb_deprecate`；返回 `proposed_entry_ids` |
 | POST | `/topics/{id}/nodes` | 新增节点（可指定 parent、position、origin） |
 | PATCH | `/nodes/{id}` | 重命名、改 summary、改状态 |
@@ -707,7 +716,8 @@ error     {code, message}
 - 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点；编辑模式下可跨层移动（owner 2026-12-03，参照 Notion / OneNote）：拖动时横向每移一格缩进升降一级，落点受上下两行和层数上限约束，不合法的位置放下无效；菜单有“升级”（移到原父节点之后，后面的兄弟节点留在原处）和“降级”（成为前一个兄弟节点的最后一个子节点），`Alt+Shift+←/→/↑/↓` 同样操作；移动先在界面上生效，服务器结果回来后替换。层数上限由 `BANYAN_OUTLINE_MAX_LEVELS` 决定（`GET /topics/{id}` 的 `max_levels`）；调低后已有的更深节点保留、可以重排，但任何移动都不能让节点变得比上限更深；节点下缩进列出它的提问支线，点击直接进入，当前支线高亮，已关闭的弱化；编辑大纲时不显示支线（owner 2026-12-01）。
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
 - 消息：来源徽章（KB / 模型 / 联网 / 混合）、引用列表、反馈按钮；流式输出时状态行显示当前步骤。
-- 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。
+- 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。有 project 时最后一步可选所属 project。
+- 主题列表（2026-12-03）：有 project 时按 project 分组（按创建时间），不在任何 project 里的主题排在最后的“未分组”；没有 project 时仍是一个平铺列表。每组的菜单：在此新建主题、重命名、删除（确认框说明主题保留）。主题设置页可改所属 project。
 - 全部生成进度：主题页顶部进度条（已完成 / 总数、已用 token / 预算），暂停、继续、取消、追加预算；大纲树中节点显示“生成中 / 失败（可重试）”。
 - 快速提问：全局输入框，提交后显示归到哪个节点，可修改；无合适节点时提示新增节点（§5.3）。
 - 记忆候选：卡片式确认 / 拒绝，入口在顶栏徽标。
@@ -1126,6 +1136,21 @@ owner 2026-12-03 的决定：层数上限是全局的 `BANYAN_OUTLINE_MAX_LEVELS
   Codex review 四项：P2 一次移动失败时回滚到快照会抹掉之后还在途的移动——已修（先红后绿）：失败不回滚快照，由刷新带回服务器的大纲。驳回三项：P1"向下拖会落在目标行之后"——与 dnd-kit `arrayMove` 和排序动画显示的位置一致，不是错位；P1"深度数据可能不一致 / 跨主题移动"——跨主题父节点已返回 422，所有写入路径都维护 `depth`，`move_node` 改动前就信任它，Codex 未给出可复现场景；P2"缺组件级拖拽测试"——jsdom 没有布局，dnd-kit 的碰撞检测无法在组件测试中运行，真实拖拽由 Playwright 覆盖，落点规则由 `projectDrop` 单测覆盖。修复很小且不涉及 §4、§6、§8，没有再跑一次 Codex。
   实现中发现并修的：拖动开始事件没有 `delta`，与拖动中共用处理函数会在开始时抛错（TypeScript 因方法参数双变没报）；第 4 层的编号 `1.3.1.1` 挤到进度点，编号列改为可伸展。
 
+### 2026-12-03 — Project
+
+owner 2026-12-03 要求在主题之上加 project，并评估多个主题能否共享 memory 与 KB。评估：memory 本来只按用户存，所有主题已共享；KB 的检索已有"全部主题"一圈，
+也已共享。owner 没有说明 project 主要解决什么，以下范围是代理的选择（owner 批准了计划）：只做分组 + 检索加"本 project"一圈；不做 project 之间的隔离
+（会让现在能命中的跨主题知识查不到，见 §13 第 11 条）；memory 不分 project；删除 project 时主题保留；project 只有标题。改了 §4、§6.2、§8.2、§9、§11.2。
+
+- [x] `projects` 表、`topics.project_id`（迁移 0012，batch，两种方言；外键具名，SQLite 上由 create_all 建的库也能降级）
+- [x] `/projects` 增删改查；`/topics` 创建、修改、列表带 `project_id`；不存在的 project 422
+- [x] 检索：节点 → 主题 → 本 project → 全部，与上一圈相同的范围不再查；`kb_search` 仍查全部主题
+- [x] 前端：主题列表按 project 分组、新建 / 重命名 / 删除 project、在 project 中新建主题、主题设置里改 project
+- [x] 验收：后端 PostgreSQL 684、SQLite 684 通过（ruff、mypy、import-linter 全绿），前端 160 通过（typecheck、lint、build），e2e 15 通过（三个视口，新增"新建 project → 在其中新建主题 → 列表分组"）；迁移 0012 在 PG 测试 schema 上降到 0011 再升回通过，SQLite 由降到 baseline 再升回的测试覆盖。
+- **收尾记录**：/simplify（四个角度）改了：删除 project 不再手动清空主题的 `project_id`（SQLite 连接已开 `foreign_keys`，`ON DELETE SET NULL` 两种方言都生效）；`ProjectOut` 去掉没人读的主题数（服务端少一次 join 和改名时的一次计数，前端按 `/topics` 的 `project_id` 计数，只有一个来源）；`ProjectCreate` / `ProjectPatch` 合成 `ProjectIn`；主题列表一次 `useMemo` 分组，不在每次渲染里按 project 反复过滤；project 菜单抽成组件；`ProjectSelect` 自带可选标签，去掉重复的"没有 project 就不显示"判断。未改：最外圈"全部主题"仍包含本 project 的 collection（只查本 project 以外会少一份重复，但会改变各圈的语义；各圈并发，不增加延迟）。
+  Codex review 一项：P2"`GET /projects` 没有 §9 写的主题数"——驳回实现、改文档：这个数是 simplify 有意去掉的（前端从未读取），§9 原文是实现前写的，已改为与实现一致。没有其他发现。
+  另：`test_jobs.py::test_many_workers_never_claim_the_same_job`（20 个并发 claim）在 PG 上偶发失败（第一次全量运行与一次单独重跑各失败一次），之后的单独运行与全量运行都通过；本次改动不碰任务表，原因未查，留作已知不稳定测试。
+
 ### 之后（v2 候选）
 
 - 导入 Claude / ChatGPT 导出的历史对话
@@ -1152,6 +1177,9 @@ owner 2026-12-03 的决定：层数上限是全局的 `BANYAN_OUTLINE_MAX_LEVELS
 8. **记忆是否先确认再生效**（§8.5）：steward 默认自动写入。v1 接受自动写入 + 可删除 + 可置顶（B5 实现记忆页）。若要"确认后生效"，需向 steward 提 namespace 级 `memory_policy: confirm` 的变更需求。**已决定（2026-11-13，owner）**：接受 v1 的降级（自动写入 + 记忆页可删除、可置顶），不向 steward 提 `memory_policy: confirm`。
 9. **判定阈值校准**：`judge.sufficiency` 的 `coverage` 由便宜模型自报，未校准。B3 验收后用真实问答样本抽查命中答案的反馈率，若 `wrong` 率明显高于路径 2，上调阈值或改用两段判定。
 10. **讲解生成方式的默认值**：v1 默认 `prefetch`（2026-11-11 建议，用户可在新主题流程中改选，也可改配置 `BANYAN_DEFAULT_EXPLAIN_MODE`）。
+11. **project 之间是否隔离 KB 与 memory**（2026-12-03）：现在不隔离——本 project 只是检索时更近的一圈，"全部主题"一圈和 memory 仍跨 project。隔离（例如工作与个人学习分开）
+    需要：检索的最外圈改成本 project、`kb_search` 只查本 project、memory 按 project 分 user 或 namespace（steward 的记忆按 `user_id` 精确匹配，§8.2），
+    并决定未分组主题的范围。等 owner 决定。
 
 ### 向 steward 提出的变更需求（不在 Banyan 侧绕过）
 

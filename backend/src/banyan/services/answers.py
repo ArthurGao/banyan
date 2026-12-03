@@ -405,7 +405,9 @@ async def _input(
     explanation: str | None = None,
     allow_web: bool = True,
 ) -> AskInput:
-    active = await s.scalars(select(Topic.id).where(Topic.status == TopicStatus.ACTIVE))
+    is_active = Topic.status == TopicStatus.ACTIVE
+    active = (await s.execute(select(Topic.id, Topic.project_id).where(is_active))).all()
+    fellows = [t for t, p in active if topic.project_id is not None and p == topic.project_id]
     return AskInput(
         topic_id=topic.id, node_id=node.id, message_id=message_id, branch_id=branch_id,
         mode=mode, question=question, topic_title=topic.title, goal=topic.goal,
@@ -413,7 +415,8 @@ async def _input(
         instructions=topic.instructions, node_title=node.title, node_summary=node.summary,
         outline=outline_text, explanation=explanation, history=history or [],
         collection=collection_name(topic.id),
-        all_collections=[collection_name(t) for t in active],
+        all_collections=[collection_name(t) for t, _ in active],
+        project_collections=[collection_name(t) for t in fellows],
         research=[WebSource.model_validate(r) for r in topic.research_sources],
         allow_web=allow_web,
     )  # fmt: skip

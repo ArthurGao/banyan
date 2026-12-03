@@ -10,6 +10,7 @@ from banyan.api.v1 import (
     messages,
     meta,
     nodes,
+    projects,
     runs,
     settings_llm,
     topics,
@@ -17,6 +18,7 @@ from banyan.api.v1 import (
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
 router.include_router(topics.router)
+router.include_router(projects.router)
 router.include_router(nodes.router)
 router.include_router(branches.router)
 router.include_router(runs.router)

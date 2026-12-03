@@ -42,15 +42,13 @@ def _context(inp: AskInput) -> CallContext:
 
 
 async def scope(inp: AskInput, deps: Deps) -> ScopeOut:
-    """Nearest first: this node, this topic, every active topic (design §6.2 step 1)."""
-    topic = deps.config.with_inbox([inp.collection])  # §8.5
-    every = deps.config.with_inbox(inp.all_collections)
-    scopes = [
-        Scope(collections=[inp.collection], tags=[f"node:{inp.node_id}"]),
-        Scope(collections=topic),
-    ]
-    if set(every) != set(topic):  # with one topic, "all" is "this topic"
-        scopes.append(Scope(collections=every))
+    """Nearest first: this node, this topic, its project, every active topic (design §6.2 step 1).
+    A scope that would search the same collections as the one before it is left out."""
+    scopes = [Scope(collections=[inp.collection], tags=[f"node:{inp.node_id}"])]
+    for wider in ([inp.collection], inp.project_collections, inp.all_collections):
+        collections = deps.config.with_inbox(wider)  # §8.5
+        if wider and set(collections) != set(scopes[-1].collections):
+            scopes.append(Scope(collections=collections))
     return ScopeOut(scopes=scopes)
 
 

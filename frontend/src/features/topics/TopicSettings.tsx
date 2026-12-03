@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useTopicContext } from '@/features/topic/context'
+import { ProjectSelect } from '@/features/topics/projects'
 import { LEVELS, TOPIC_LANGUAGES } from '@/lib/enums'
 import { toastError } from '@/lib/errors'
 import { keys, refreshTopic } from '@/lib/queries'
@@ -31,6 +32,7 @@ export function TopicSettings() {
   const [level, setLevel] = useState<Level>(topic.level)
   const [language, setLanguage] = useState<Language>(topic.language)
   const [instructions, setInstructions] = useState(topic.instructions ?? '')
+  const [project, setProject] = useState<string | null>(topic.project_id)
   const save = useMutation({
     mutationFn: (body: TopicPatch) => api.updateTopic(topic.id, body),
     onSuccess: async () => {
@@ -54,7 +56,7 @@ export function TopicSettings() {
   })
   const submit = (e: SyntheticEvent) => {
     e.preventDefault()
-    save.mutate({ title: title.trim(), goal: goal.trim() || null, level, language, instructions: instructions.trim() || null })
+    save.mutate({ title: title.trim(), goal: goal.trim() || null, level, language, instructions: instructions.trim() || null, project_id: project })
   }
   return (
     <div className="mx-auto max-w-2xl">
@@ -100,6 +102,7 @@ export function TopicSettings() {
             </Select>
           </div>
         </div>
+        <ProjectSelect labelled value={project} onChange={setProject} />
         <div className="flex flex-col gap-2">
           <Label htmlFor="t-instr">{t('topicSettings.instructions')}</Label>
           <p className="text-xs text-muted-foreground">{t('topicSettings.instructionsHint')}</p>
@@ -153,3 +156,4 @@ export function TopicSettings() {
     </div>
   )
 }
+

@@ -185,3 +185,32 @@ test('the outline editor moves a node a level down: by drag on a desktop, by its
   await expect(page.locator('main [role=tree]').getByRole('link', { name: /^1\.3 Part 2: fake outline node/ })).toBeVisible()
   await noHorizontalScroll(page)
 })
+
+test('a project groups topics on the list, and a topic made in it lands there', async ({ page }, info) => {
+  const name = `Databases (${info.project.name})`
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Project name' }).fill(name)
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click()
+  const group = page.getByRole('region', { name })
+  await expect(group).toContainText('No topics in this project yet.')
+
+  await group.getByRole('button', { name: `Project actions: ${name}` }).click()
+  await page.getByRole('menuitem', { name: 'New topic here' }).click()
+  const dialog = page.getByRole('dialog')
+  const title = `Row-level security (${info.project.name})`
+  await dialog.getByRole('textbox', { name: 'What do you want to learn?' }).fill(title)
+  await dialog.getByRole('button', { name: 'Next' }).click()
+  await dialog.getByRole('button', { name: 'Skip' }).click()
+  await dialog.getByRole('button', { name: 'Some background' }).click()
+  await dialog.getByRole('button', { name: 'English' }).click()
+  await expect(dialog.getByRole('combobox', { name: 'Project' })).toHaveText(name)
+  await dialog.getByRole('button', { name: 'Generate the outline' }).click()
+  await expect(page.getByRole('button', { name: 'Confirm the outline' })).toBeVisible({ timeout: 20_000 })
+
+  await page.goto('/')
+  await expect(page.getByRole('region', { name }).getByRole('link', { name: new RegExp(title.replace(/[()]/g, '\\$&')) })).toBeVisible()
+  // The list grows with every test's topics, so it may scroll down; never sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: `test-results/projects-${info.project.name}.png`, fullPage: true })
+})

@@ -44,3 +44,16 @@ test('cancelling the confirmation deletes nothing', async () => {
   expect(calls.filter((c) => c.method === 'DELETE')).toEqual([])
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+test('a topic is moved into a project from its settings', async () => {
+  const calls = mockApi({
+    'GET /v1/projects': () => json([{ id: 'p1', title: 'Databases', created_at: '2026-12-03T00:00:00Z' }]),
+    'PATCH /v1/topics/t1': () => json({ ...TOPIC.topic, project_id: 'p1' }),
+    'GET /v1/topics/t1': () => json(TOPIC),
+  })
+  renderSettings()
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Project' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Databases' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => { expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ project_id: 'p1' }) })
+})

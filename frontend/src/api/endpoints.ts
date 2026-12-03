@@ -26,6 +26,7 @@ import type {
   NodeOut,
   NodePatch,
   NotesOut,
+  ProjectOut,
   QuickAskIn,
   RunOut,
   RunPatch,
@@ -51,6 +52,10 @@ export const api = {
   health: () => request<HealthOut>('GET', '/health'),
 
   topics: () => request<TopicSummary[]>('GET', '/v1/topics'),
+  projects: () => request<ProjectOut[]>('GET', '/v1/projects'),
+  createProject: (title: string) => request<ProjectOut>('POST', '/v1/projects', { title }),
+  renameProject: (id: string, title: string) => request<ProjectOut>('PATCH', `/v1/projects/${id}`, { title }),
+  deleteProject: (id: string) => request<undefined>('DELETE', `/v1/projects/${id}`),
   topic: (id: string) => request<TopicDetail>('GET', `/v1/topics/${id}`),
   createTopic: (body: TopicCreate) => request<TopicOut>('POST', '/v1/topics', body),
   updateTopic: (id: string, body: TopicPatch) => request<TopicOut>('PATCH', `/v1/topics/${id}`, body),

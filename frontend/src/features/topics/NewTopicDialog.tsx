@@ -9,6 +9,7 @@ import { api } from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { ProjectSelect } from '@/features/topics/projects'
 import { currentLanguage } from '@/i18n'
 import { LEVELS, TOPIC_LANGUAGES } from '@/lib/enums'
 import { errorMessage } from '@/lib/errors'
@@ -25,7 +26,8 @@ function Bubble({ who, children }: { who: 'app' | 'you'; children: React.ReactNo
   )
 }
 
-export function NewTopicDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** `projectId`: the project the topic goes in at first (the caller keys the dialog by it). */
+export function NewTopicDialog({ open, onOpenChange, projectId = null }: { open: boolean; onOpenChange: (open: boolean) => void; projectId?: string | null }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -34,6 +36,7 @@ export function NewTopicDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [goal, setGoal] = useState('')
   const [level, setLevel] = useState<Level>('intermediate')
   const [language, setLanguage] = useState<Language>(currentLanguage())
+  const [project, setProject] = useState<string | null>(projectId)
 
   const reset = () => {
     setStep('topic')
@@ -42,7 +45,7 @@ export function NewTopicDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     setLevel('intermediate')
   }
   const create = useMutation({
-    mutationFn: () => api.createTopic({ title: title.trim(), goal: goal.trim() || null, level, language }),
+    mutationFn: () => api.createTopic({ title: title.trim(), goal: goal.trim() || null, level, language, project_id: project }),
     onSuccess: async (topic) => {
       await queryClient.invalidateQueries({ queryKey: keys.topics })
       onOpenChange(false)
@@ -118,9 +121,12 @@ export function NewTopicDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           {at('language') && <Bubble who="you">{t(`topicLanguage.${language}`)}</Bubble>}
 
           {step === 'ready' && (
-            <Button className="mt-2" onClick={() => { create.mutate(); }} disabled={create.isPending}>
-              {create.isPending ? t('newTopic.creating') : t('newTopic.create')}
-            </Button>
+            <>
+              <ProjectSelect value={project} onChange={setProject} />
+              <Button className="mt-2" onClick={() => { create.mutate(); }} disabled={create.isPending}>
+                {create.isPending ? t('newTopic.creating') : t('newTopic.create')}
+              </Button>
+            </>
           )}
           {create.error && <p role="alert" className="text-sm text-destructive">{t('app.error', { message: errorMessage(create.error) })}</p>}
         </div>

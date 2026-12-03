@@ -22,6 +22,7 @@ from banyan.models import (
 )
 from banyan.services.lookup import get_or_404
 from banyan.services.outline import proposed_entries
+from banyan.services.projects import check_project
 
 
 @dataclass(frozen=True)
@@ -39,13 +40,16 @@ async def create_topic(
     level: Level,
     language: Language,
     instructions: str | None,
+    project_id: uuid.UUID | None = None,
 ) -> Topic:
+    await check_project(s, project_id)
     topic = Topic(
         title=title,
         goal=goal,
         level=level,
         language=language,
         instructions=instructions,
+        project_id=project_id,
     )
     s.add(topic)
     await s.flush()
@@ -89,6 +93,8 @@ async def list_topics(s: AsyncSession) -> list[TopicProgress]:
 async def update_topic(s: AsyncSession, topic_id: uuid.UUID, changes: dict[str, object]) -> Topic:
     """`changes` holds only what the request set (TopicPatch, exclude_unset)."""
     topic = await get_topic(s, topic_id)
+    if isinstance(project_id := changes.get("project_id"), uuid.UUID):
+        await check_project(s, project_id)
     for field, value in changes.items():
         setattr(topic, field, value)
     await s.commit()

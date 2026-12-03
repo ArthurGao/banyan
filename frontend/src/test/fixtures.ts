@@ -8,7 +8,7 @@ export const NODES = [node('n1', 'Pods', null, 0, 0), node('n2', 'Services', nul
 
 const topicOut = {
   id: 't1', title: 'Kubernetes', goal: null, level: 'intermediate', language: 'en', instructions: null, status: 'active',
-  outline_status: 'confirmed', explain_mode: 'prefetch', created_at: '2026-11-01T00:00:00Z',
+  outline_status: 'confirmed', explain_mode: 'prefetch', created_at: '2026-11-01T00:00:00Z', project_id: null,
 } as const
 
 export const TOPIC: TopicDetail = { topic: topicOut, nodes: NODES, latest_run_id: null, max_levels: 3 }

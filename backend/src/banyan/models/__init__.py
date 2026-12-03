@@ -31,6 +31,7 @@ from banyan.models.tables import (
     Message,
     Node,
     NodeNotes,
+    Project,
     Topic,
     UsageLog,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "NodeOrigin",
     "NodeStatus",
     "OutlineStatus",
+    "Project",
     "RunStatus",
     "Source",
     "Topic",

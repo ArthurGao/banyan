@@ -37,6 +37,7 @@ class TopicCreate(BaseModel):
     level: Level = Level.BEGINNER
     language: Language = Language.EN  # owner 2026-12-01
     instructions: str | None = Field(default=None, max_length=10_000)
+    project_id: uuid.UUID | None = Field(default=None, description="The project it goes in, if any")
 
 
 class TopicPatch(BaseModel):
@@ -49,11 +50,15 @@ class TopicPatch(BaseModel):
     explain_mode: ExplainMode | None = Field(
         default=None, description="Can change at any time after confirming (design §5.1 step 5)"
     )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Moves the topic into this project; null takes it out of one"
+    )
 
 
 class TopicOut(_Out):
     id: uuid.UUID
     title: str
+    project_id: uuid.UUID | None
     goal: str | None
     level: Level
     language: Language
@@ -61,6 +66,20 @@ class TopicOut(_Out):
     status: TopicStatus
     outline_status: OutlineStatus
     explain_mode: ExplainMode
+    created_at: datetime
+
+
+class ProjectIn(BaseModel):
+    """A new project, or a project's new name."""
+
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ProjectOut(_Out):
+    """A group of topics (design §4); the topics name their project (`TopicOut.project_id`)."""
+
+    id: uuid.UUID
+    title: str
     created_at: datetime
 
 

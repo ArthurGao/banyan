@@ -7,6 +7,7 @@ import { readingOrder } from '@/lib/outline'
 
 export const keys = {
   topics: ['topics'] as const,
+  projects: ['projects'] as const,
   topic: (id: string) => ['topic', id] as const,
   node: (id: string) => ['node', id] as const,
   notes: (id: string) => ['notes', id] as const,
@@ -22,6 +23,7 @@ export const keys = {
 }
 
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: api.topics })
+export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects })
 /** What this deployment offers (design §14); unknown (an older API) counts as nothing extra. */
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: Infinity })
 /** Which signed-in AI CLI answers, and how ready each one is (client edition, C5). */

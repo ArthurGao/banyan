@@ -53,10 +53,25 @@ def partial_index(name: str, *columns: str, where: str, unique: bool = False) ->
     return Index(name, *columns, unique=unique, postgresql_where=condition, sqlite_where=condition)
 
 
+class Project(Base):
+    """A group of topics (2026-12-03): Banyan's own, not a steward object; a topic in a project
+    searches its fellow topics' knowledge before every topic's (design §6.2)."""
+
+    __tablename__ = "projects"
+
+    title: Mapped[str] = mapped_column(String(200))
+
+
 class Topic(Base):
     __tablename__ = "topics"
 
     title: Mapped[str] = mapped_column(String(200))
+    # Named: migration 0012's downgrade drops it on SQLite databases made by create_all too.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("projects.id", ondelete="SET NULL", name="fk_topics_project_id"),
+        index=True,
+    )
     goal: Mapped[str | None] = mapped_column(Text)
     level: Mapped[Level] = mapped_column(enum_column(Level, "topic_level"), default=Level.BEGINNER)
     language: Mapped[Language] = mapped_column(

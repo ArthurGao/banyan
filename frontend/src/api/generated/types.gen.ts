@@ -849,6 +849,38 @@ export type PathEntry = {
 };
 
 /**
+ * ProjectIn
+ *
+ * A new project, or a project's new name.
+ */
+export type ProjectIn = {
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ProjectOut
+ *
+ * A group of topics (design §4); the topics name their project (`TopicOut.project_id`).
+ */
+export type ProjectOut = {
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * QuickAskIn
  */
 export type QuickAskIn = {
@@ -973,6 +1005,12 @@ export type TopicCreate = {
     language?: Language;
     level?: Level;
     /**
+     * Project Id
+     *
+     * The project it goes in, if any
+     */
+    project_id?: string | null;
+    /**
      * Title
      */
     title: string;
@@ -1045,6 +1083,10 @@ export type TopicOut = {
     language: Language;
     level: Level;
     outline_status: OutlineStatus;
+    /**
+     * Project Id
+     */
+    project_id: string | null;
     status: TopicStatus;
     /**
      * Title
@@ -1070,6 +1112,12 @@ export type TopicPatch = {
     instructions?: string | null;
     language?: Language | null;
     level?: Level | null;
+    /**
+     * Project Id
+     *
+     * Moves the topic into this project; null takes it out of one
+     */
+    project_id?: string | null;
     status?: TopicStatus | null;
     /**
      * Title
@@ -1114,6 +1162,10 @@ export type TopicSummary = {
      */
     nodes: number;
     outline_status: OutlineStatus;
+    /**
+     * Project Id
+     */
+    project_id: string | null;
     status: TopicStatus;
     /**
      * Title
@@ -2016,6 +2068,109 @@ export type NodeNotesResponses = {
 };
 
 export type NodeNotesResponse = NodeNotesResponses[keyof NodeNotesResponses];
+
+export type ListProjectsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/projects';
+};
+
+export type ListProjectsResponses = {
+    /**
+     * Response List Projects
+     *
+     * Successful Response
+     */
+    200: Array<ProjectOut>;
+};
+
+export type ListProjectsResponse = ListProjectsResponses[keyof ListProjectsResponses];
+
+export type CreateProjectData = {
+    body: ProjectIn;
+    path?: never;
+    query?: never;
+    url: '/v1/projects';
+};
+
+export type CreateProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateProjectError = CreateProjectErrors[keyof CreateProjectErrors];
+
+export type CreateProjectResponses = {
+    /**
+     * Successful Response
+     */
+    201: ProjectOut;
+};
+
+export type CreateProjectResponse = CreateProjectResponses[keyof CreateProjectResponses];
+
+export type DeleteProjectData = {
+    body?: never;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{project_id}';
+};
+
+export type DeleteProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteProjectError = DeleteProjectErrors[keyof DeleteProjectErrors];
+
+export type DeleteProjectResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteProjectResponse = DeleteProjectResponses[keyof DeleteProjectResponses];
+
+export type RenameProjectData = {
+    body: ProjectIn;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{project_id}';
+};
+
+export type RenameProjectErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RenameProjectError = RenameProjectErrors[keyof RenameProjectErrors];
+
+export type RenameProjectResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProjectOut;
+};
+
+export type RenameProjectResponse = RenameProjectResponses[keyof RenameProjectResponses];
 
 export type GetLlmChoiceData = {
     body?: never;

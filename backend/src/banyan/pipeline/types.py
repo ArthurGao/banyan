@@ -69,6 +69,8 @@ class AskInput(BaseModel):
     compress_due: bool = False  # ask: turns were dropped that the summary does not cover
     collection: str  # this topic's steward collection name
     all_collections: list[str]  # every active topic's, for the widest scope
+    # The active topics' of this topic's project (this one included); empty outside a project.
+    project_collections: list[str] = Field(default_factory=list)
     research: list[WebSource] = Field(default_factory=list)  # the topic's, from the outline
 
 
