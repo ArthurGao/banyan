@@ -36,6 +36,13 @@ def _not_the_version_table(name: str | None, type_: str, parent_names: object) -
 
 def _run(connection: Connection, schema: str) -> None:
     sqlite = connection.dialect.name == "sqlite"
+    if sqlite:
+        # Batch mode copies a table and drops the old one. With foreign keys on (storage/db.py
+        # turns them on for every connection) that DROP cascades: migrating `topics` deleted every
+        # node, branch and message (2026-12-03). The pragma only takes effect outside a
+        # transaction, so it goes first; the check after the revisions catches what they broke.
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -46,6 +53,10 @@ def _run(connection: Connection, schema: str) -> None:
     )
     with context.begin_transaction():
         context.run_migrations()
+        if sqlite:
+            broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            if broken:
+                raise RuntimeError(f"rows with broken foreign keys after migrating: {broken[:5]}")
 
 
 async def _run_online() -> None:

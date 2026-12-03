@@ -1149,6 +1149,7 @@ owner 2026-12-03 要求在主题之上加 project，并评估多个主题能否�
 - [x] 验收：后端 PostgreSQL 684、SQLite 684 通过（ruff、mypy、import-linter 全绿），前端 160 通过（typecheck、lint、build），e2e 15 通过（三个视口，新增"新建 project → 在其中新建主题 → 列表分组"）；迁移 0012 在 PG 测试 schema 上降到 0011 再升回通过，SQLite 由降到 baseline 再升回的测试覆盖。
 - **收尾记录**：/simplify（四个角度）改了：删除 project 不再手动清空主题的 `project_id`（SQLite 连接已开 `foreign_keys`，`ON DELETE SET NULL` 两种方言都生效）；`ProjectOut` 去掉没人读的主题数（服务端少一次 join 和改名时的一次计数，前端按 `/topics` 的 `project_id` 计数，只有一个来源）；`ProjectCreate` / `ProjectPatch` 合成 `ProjectIn`；主题列表一次 `useMemo` 分组，不在每次渲染里按 project 反复过滤；project 菜单抽成组件；`ProjectSelect` 自带可选标签，去掉重复的"没有 project 就不显示"判断。未改：最外圈"全部主题"仍包含本 project 的 collection（只查本 project 以外会少一份重复，但会改变各圈的语义；各圈并发，不增加延迟）。
   Codex review 一项：P2"`GET /projects` 没有 §9 写的主题数"——驳回实现、改文档：这个数是 simplify 有意去掉的（前端从未读取），§9 原文是实现前写的，已改为与实现一致。没有其他发现。
+  **事故（2026-12-03，修复后补记）**：0012 在 owner 的客户端库上升级时删掉了全部节点、支线、消息和笔记。SQLite 的 batch 会复制表再 DROP 旧表，而 Banyan 的 SQLite 连接开着 `foreign_keys`，DROP `topics` 触发 `ON DELETE CASCADE`（0011 对 `nodes` 也一样：从旧版本升级会删掉支线和消息）。测试没发现，因为升级测试用的是空库。修复：`migrations/env.py` 在 SQLite 上迁移前关外键、迁移后跑 `PRAGMA foreign_key_check`；`test_sqlite_revisions_keep_the_learners_rows` 带数据降到 baseline 再升回，修复前红、修复后绿。owner 的数据从 SQLite 空闲页恢复了一部分（differentiation 39 个节点、1 篇讲解、1 份笔记；postgresql rls 的大纲没能找回，主题退回草稿，讲解在本地知识库文件夹里还在），原库备份在 `~/Library/Application Support/Banyan-rescue-2026-12-03/`。
   另：`test_jobs.py::test_many_workers_never_claim_the_same_job`（20 个并发 claim）在 PG 上偶发失败（第一次全量运行与一次单独重跑各失败一次），之后的单独运行与全量运行都通过；本次改动不碰任务表，原因未查，留作已知不稳定测试。
 
 ### 之后（v2 候选）
