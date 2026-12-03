@@ -16,16 +16,16 @@ see [docs/client.md](docs/client.md). It is built by [packaging/](packaging/READ
 
 ## Download (client edition)
 
-Latest version: **0.2.3** ([all releases](https://github.com/ArthurGao/banyan/releases),
+Latest version: **0.2.4** ([all releases](https://github.com/ArthurGao/banyan/releases),
 [latest](https://github.com/ArthurGao/banyan/releases/latest)).
 
 | Computer | Download |
 |---|---|
-| Mac with Apple silicon (M1 and later) | [banyan-0.2.3-macos-arm64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.3/banyan-0.2.3-macos-arm64.zip) |
-| Windows (64-bit) | [banyan-0.2.3-windows-x64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.3/banyan-0.2.3-windows-x64.zip) |
-| Linux x64 (Ubuntu 22.04+, Debian 12+) | [banyan-0.2.3-linux-x64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.3/banyan-0.2.3-linux-x64.zip) |
+| Mac with Apple silicon (M1 and later) | [banyan-0.2.4-macos-arm64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.4/banyan-0.2.4-macos-arm64.zip) |
+| Windows (64-bit) | [banyan-0.2.4-windows-x64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.4/banyan-0.2.4-windows-x64.zip) |
+| Linux x64 (Ubuntu 22.04+, Debian 12+) | [banyan-0.2.4-linux-x64.zip](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.4/banyan-0.2.4-linux-x64.zip) |
 
-Checksums: [SHA256SUMS](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.3/SHA256SUMS). Unzip, then follow [docs/client.md](docs/client.md) (sign in to
+Checksums: [SHA256SUMS](https://github.com/ArthurGao/banyan/releases/download/client-v0.2.4/SHA256SUMS). Unzip, then follow [docs/client.md](docs/client.md) (sign in to
 one AI tool first; the builds are unsigned, so macOS and Windows ask once before the first start).
 下载后解压，再按 [docs/client.md](docs/client.md) 的中文部分操作。
 

@@ -70,6 +70,20 @@ Everything is in one folder: `~/Library/Application Support/Banyan` (macOS), `%A
 
 Back up the folder to keep your study. Set `BANYAN_HOME` to keep it somewhere else.
 
+### 6. Upgrading
+
+Your data stays where it is: the zip holds only the program.
+
+1. Stop Banyan (Ctrl-C in its terminal window).
+2. Download the new zip from the [latest release](https://github.com/ArthurGao/banyan/releases/latest)
+   and unzip it. Replace the old `banyan` folder with the new one (or delete the old one).
+3. Start the new one as in step 3, including the first-time step for macOS or Windows.
+
+The first start of a new version brings `banyan.db` up to date by itself; topics, notes and the
+knowledge folder carry over. Your `banyan.env`, `models.yaml` and `llm.json` are kept. Do not go back to an
+older version afterwards: it cannot read a database a newer one has updated. Back up the data folder
+first if you want a way back.
+
 ## 中文
 
 Banyan 在你自己的电脑上运行，回答走你已登录的 AI 订阅：Claude、ChatGPT 或 Gemini。不需要另外安装 Python、Docker 或数据库。
@@ -121,3 +135,15 @@ Ctrl-C 停止。Banyan 已在运行时再次启动只会打开浏览器。
 - `llm.json`：你在 AI 页面选的是哪个。
 
 备份这个文件夹就能保留你的学习记录。设置 `BANYAN_HOME` 可以把它放到别处。
+
+### 6. 升级
+
+数据不在程序里：zip 里只有程序，你的数据文件夹不会动。
+
+1. 先停掉 Banyan（在它的终端窗口按 Ctrl-C）。
+2. 从[最新 Release](https://github.com/ArthurGao/banyan/releases/latest) 下载新的 zip 并解压，用新的 `banyan`
+   文件夹替换旧的（或者把旧的删掉）。
+3. 像第 3 步那样启动新的，macOS、Windows 第一次启动的那一步也要再做一次。
+
+新版本第一次启动时会自动把 `banyan.db` 升级到新格式；主题、笔记和知识文件夹都还在，`banyan.env`、`models.yaml`、
+`llm.json` 也保留。升级后不要再换回旧版本：旧版本读不了新版本升级过的数据库。想留退路，升级前先备份数据文件夹。
