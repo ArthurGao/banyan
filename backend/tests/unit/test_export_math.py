@@ -44,3 +44,25 @@ def test_the_study_guide_renders_latex_delimiters_as_math() -> None:
     assert '<span class="math inline">0</span>' in html
     assert '<div class="math block">' in html and "f(x)=x^{2/3}" in html
     assert "\\(" not in html and "\\[" not in html
+
+
+@pytest.mark.parametrize("text", ["as shown \\[S1\\]", "from the web \\[W2\\] and \\[ S3 \\]"])
+def test_an_escaped_citation_is_not_math(text: str) -> None:
+    # Answers cite [S1] / [W1]; a model that escapes the brackets still means a citation.
+    assert normalize_math(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["So\n\\[\ny=2\n\\]", "- formula:\n  \\[\n  x=1\n  \\]\n- next", "- item\n  \\[ x \\]\n- next"],
+)
+def test_a_display_right_under_a_line_of_text_is_a_block_in_the_guide(text: str) -> None:
+    # dollarmath cannot interrupt a paragraph (remark-math can), so only the guide needs this.
+    assert markdown(text).count('<div class="math block">') == 1
+
+
+def test_a_display_inside_a_list_item_stays_in_that_item() -> None:
+    html = markdown("- formula:\n  \\[\n  x=1\n  \\]\n- next")
+    assert html.count("<ul>") == 1 and html.count("<li>") == 2
+    first = html.split("</li>")[0]
+    assert "formula:" in first and '<div class="math block">' in first

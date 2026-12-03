@@ -21,7 +21,7 @@ from pygments.util import ClassNotFound
 
 from banyan.export.math import normalize_math
 
-TEMPLATE_VERSION = "3"
+TEMPLATE_VERSION = "4"
 HERE = Path(__file__).parent
 KATEX = HERE / "assets" / "katex"
 
@@ -98,10 +98,31 @@ def _numbers(nodes: list[ExportNode]) -> list[str]:
 def markdown(text: str) -> str:
     """Notes Markdown to safe HTML: raw HTML is escaped by the parser, then nh3 removes anything
     outside the allow-list (links only to http, https, mailto)."""
-    html = _md().render(normalize_math(text or ""))
+    html = _md().render(_blocks_on_their_own(normalize_math(text or "")))
     return nh3.clean(
         html, tags=TAGS, attributes=ATTRIBUTES, url_schemes={"http", "https", "mailto"}
     )
+
+
+def _blocks_on_their_own(text: str) -> str:
+    """A blank line (with the same indentation) between a line of text and a `$$` block right under
+    it: dollarmath cannot interrupt a paragraph, so the block would stay inline text. The app's
+    remark-math can, so `normalize_math`, shared in behaviour with the app, does not do this."""
+    out: list[str] = []
+    fence: str | None = None  # the code fence we are in, if any
+    in_math = False
+    for line in text.split("\n"):
+        bare = line.strip()
+        if fence is None and not in_math and bare.startswith(("```", "~~~")):
+            fence = bare[:3]
+        elif fence is not None:
+            fence = None if bare.startswith(fence) else fence
+        elif bare == "$$":
+            if not in_math and out and out[-1].strip():
+                out.append(line[: len(line) - len(line.lstrip())])
+            in_math = not in_math
+        out.append(line)
+    return "\n".join(out)
 
 
 @cache

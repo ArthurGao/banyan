@@ -690,7 +690,7 @@ error     {code, message}
 ### 10.2 导出
 
 - Jinja2 模板渲染全部节点笔记，结构与大纲一致：目录、各节点小结、要点、示例、易错点、支线精华（可折叠）。
-- 渲染栈（全部 Python 端，无 JS 运行时）：Markdown → HTML 用 `markdown-it-py`（GFM 表格、任务列表）；代码高亮用 **Pygments** 服务端渲染，内联其 CSS（Shiki 是 JS 库，后端跑不了，只在前端预览里用）；数学公式由 `mdit-py-plugins` 的 dollarmath 输出为 `span/div.math`（避免 Markdown 改写 `_`、`*`），打开时由内联的 `katex.min.js` 逐个 `katex.render`；KaTeX 0.19.1 由 `backend/scripts/vendor_katex.py` 按 npm sha512 校验后放入仓库，CSS 与 20 个 woff2 字体 base64 内联、woff/ttf 后备去掉（整份约 650 KB）。原始 HTML 由 markdown-it 转义（`html: False`），nh3 再按白名单清洗（不允许 img、iframe、style、script）。HTML 输出经 `nh3` 清洗（白名单标签 / 属性），防止笔记内容注入脚本。
+- 渲染栈（全部 Python 端，无 JS 运行时）：Markdown → HTML 用 `markdown-it-py`（GFM 表格、任务列表）；代码高亮用 **Pygments** 服务端渲染，内联其 CSS（Shiki 是 JS 库，后端跑不了，只在前端预览里用）；数学公式由 `mdit-py-plugins` 的 dollarmath 输出为 `span/div.math`（避免 Markdown 改写 `_`、`*`），打开时由内联的 `katex.min.js` 逐个 `katex.render`；KaTeX 0.19.1 由 `backend/scripts/vendor_katex.py` 按 npm sha512 校验后放入仓库，CSS 与 20 个 woff2 字体 base64 内联、woff/ttf 后备去掉（整份约 650 KB）。原始 HTML 由 markdown-it 转义（`html: False`），nh3 再按白名单清洗（不允许 img、iframe、style、script）。模型常写 `\( \)` / `\[ \]`，两端（前端 `lib/math.ts`、导出 `export/math.py`）渲染前在代码之外改成 `$` / `$$`；`\[S1\]` 这类转义过的引用标记不算公式；导出时 `$$` 块若紧跟一行文字，先补一个空行（dollarmath 不能打断段落）。HTML 输出经 `nh3` 清洗（白名单标签 / 属性），防止笔记内容注入脚本。
 - 单文件：CSS、JS、字体全部内联；不发起任何网络请求。B2 用静态检查断言（任何 src/srcset/poster 与 CSS `url()` 都必须是 `data:`，不允许 link/img/iframe 等会取资源的标签与 `@import`），没有在后端 CI 里起无头浏览器；前端会话可以在 e2e 里再加一个浏览器断言。
 - 亮色 / 暗色：`:root` CSS 变量，`prefers-color-scheme: dark` 覆盖。
 - 页脚：生成时间、各节点笔记版本、来源统计（kb / llm / web 占比）、模板版本。

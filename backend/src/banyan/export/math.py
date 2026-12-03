@@ -14,6 +14,8 @@ _PATTERN = re.compile(
     rf"|(?<!\\)\\\((?P<inline>{_BODY})(?<!\\)\\\)",
     re.MULTILINE,
 )
+# Answers cite [S1] / [W1]; "\\[S1\\]" is a citation whose brackets were escaped, not math.
+_CITATION = re.compile(r"\s*[SW]\d+\s*")
 
 
 def normalize_math(text: str) -> str:
@@ -21,7 +23,7 @@ def normalize_math(text: str) -> str:
         if m.group("inline") is not None:
             return f"${m.group('inline').strip()}$"
         body = m.group("display")
-        if body is None:
+        if body is None or _CITATION.fullmatch(body):
             return m.group(0)
         line_start = text.rfind("\n", 0, m.start()) + 1
         indent = text[line_start : m.start()]

@@ -15,13 +15,16 @@ const PATTERN = new RegExp(
   'gm',
 )
 
+// Answers cite [S1] / [W1]; "\\[S1\\]" is a citation whose brackets were escaped, not math.
+const CITATION = /^\s*[SW]\d+\s*$/
+
 export function normalizeMath(text: string): string {
   return text.replace(PATTERN, (match: string, ...args: unknown[]) => {
     const offset = args[args.length - 3] as number
     const groups = args[args.length - 1] as Record<string, string | undefined>
     if (groups.inline !== undefined) return `$${groups.inline.trim()}$`
     const body = groups.display
-    if (body === undefined) return match
+    if (body === undefined || CITATION.test(body)) return match
     const lineStart = text.lastIndexOf('\n', offset - 1) + 1
     const indent = text.slice(lineStart, offset)
     const end = offset + match.length

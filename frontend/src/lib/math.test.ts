@@ -37,3 +37,7 @@ test('code, existing $$ math and escaped backslashes are left alone', () => {
 test('math does not run across a blank line', () => {
   expect(normalizeMath('\\(a\n\nb\\)')).toBe('\\(a\n\nb\\)')
 })
+
+test('an escaped citation is not math', () => {
+  for (const text of ['as shown \\[S1\\]', 'from the web \\[W2\\] and \\[ S3 \\]']) expect(normalizeMath(text)).toBe(text)
+})
