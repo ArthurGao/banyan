@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 
 from banyan.export import ExportNode, render_study_guide
-from banyan.export.render import markdown
+from banyan.export.render import markdown, normalize_math
 
 AT = datetime(2026, 11, 12, 9, 0, tzinfo=UTC)
 NOTES = {
@@ -148,3 +148,36 @@ def test_a_fourth_level_has_its_own_heading_and_number() -> None:
     ]  # fmt: skip
     assert '<span class="num">1.1.1.1</span>' in html
     assert "section.depth-3" in html  # indented like the levels above it
+
+
+def test_tex_written_with_backslash_delimiters_is_math() -> None:
+    # Models write \( \) and \[ \]; dollarmath reads only $ and $$ (design §10.2).
+    out = markdown(
+        "Let \\(h\\in\\mathbb{R}^n\\).\n\n\\[\nf(a+h)\n=\nf(a)\n\\]\n\nAnd \\[ D^2f \\] inline."
+    )
+    assert '<span class="math inline">h\\in\\mathbb{R}^n</span>' in out
+    assert '<div class="math block">' in out and "f(a+h)\n=\nf(a)" in out
+    assert '<span class="math inline">D^2f</span>' in out
+    assert "<h2>" not in out and "<h1>" not in out  # the lone "=" no longer makes a heading
+
+
+def test_code_and_escaped_citations_keep_their_backslashes() -> None:
+    out = markdown("`\\(z\\)` and\n\n```\n\\[y\\]\n```\n\nsee \\[S1\\]")
+    assert "\\(z\\)" in out and "\\[y\\]" in out and "math" not in out
+    assert "[S1]" in out
+
+
+def test_math_rewrite_edges_match_the_app() -> None:
+    # Same cases as frontend/src/lib/mathDelimiters.test.ts.
+    assert normalize_math("Literal \\\\(x\\\\) here") == "Literal \\\\(x\\\\) here"
+    assert (
+        normalize_math("- formula:\n  \\[\n  x=1\n  \\]\n- next")
+        == "- formula:\n  \n  $$\n  x=1\n  $$\n- next"
+    )
+    assert normalize_math("text\r\n\\[x\\]\r\n") == "text\r\n\n$$\nx\n$$\r\n"
+
+
+def test_display_math_after_a_line_of_text_is_a_block() -> None:
+    out = markdown("- formula:\n  \\[\n  x=1\n  \\]\n- next\n\nSo\n\\[\ny=2\n\\]")
+    assert out.count('<div class="math block">') == 2
+    assert out.index('<div class="math block">') < out.index("next")  # still in the first item

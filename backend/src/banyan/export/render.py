@@ -96,10 +96,47 @@ def _numbers(nodes: list[ExportNode]) -> list[str]:
 def markdown(text: str) -> str:
     """Notes Markdown to safe HTML: raw HTML is escaped by the parser, then nh3 removes anything
     outside the allow-list (links only to http, https, mailto)."""
-    html = _md().render(text or "")
+    html = _md().render(normalize_math(text or ""))
     return nh3.clean(
         html, tags=TAGS, attributes=ATTRIBUTES, url_schemes={"http", "https", "mailto"}
     )
+
+
+# Models write TeX with \( \) and \[ \]; dollarmath reads only $ and $$, and Markdown turns "\("
+# into a bare "(". The same rewrite runs in the app (frontend/src/lib/mathDelimiters.ts).
+_CODE = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)")
+# A backslash before the delimiter's own escapes it: "\\(" is a literal backslash and "(".
+_DISPLAY = re.compile(r"(?<!\\)\\\[([\s\S]+?)\\\]")
+_INLINE = re.compile(r"(?<!\\)\\\(([\s\S]+?)\\\)")
+_CITATION = re.compile(r"\s*S\d+\s*")
+
+
+def normalize_math(text: str) -> str:
+    """\\( \\) to $ $ and \\[ \\] to $$ $$ (a block when it starts a line), outside code; an escaped
+    citation such as \\[S1\\] stays as it is."""
+    parts = _CODE.split(text)
+    return "".join(p if i % 2 else _rewrite_math(p) for i, p in enumerate(parts))
+
+
+def _rewrite_math(text: str) -> str:
+    def display(m: re.Match[str]) -> str:
+        body = m.group(1)
+        if _CITATION.fullmatch(body):
+            return m.group(0)
+        start = text.rfind("\n", 0, m.start()) + 1
+        indent = text[start : m.start()]
+        if indent.strip(" \t"):
+            return f"${body.strip()}$"
+        # A block opens and closes on lines of its own; every line keeps the indentation, so a
+        # formula in a list item stays in the item. dollarmath cannot interrupt a paragraph, so a
+        # line of text right above gets a blank line between.
+        previous = text[text.rfind("\n", 0, max(start - 1, 0)) + 1 : max(start - 1, 0)]
+        lines = [line.strip() for line in body.split("\n") if line.strip()]
+        out = "\n".join(["$$", *(indent + line for line in lines), indent + "$$"])
+        return f"\n{indent}{out}" if previous.strip() else out
+
+    text = _DISPLAY.sub(display, text)
+    return _INLINE.sub(lambda m: f"${m.group(1).strip()}$", text)
 
 
 @cache
