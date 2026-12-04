@@ -1,5 +1,5 @@
 // The Markdown renderer behind `Markdown` (loaded lazily): GFM, KaTeX math, Shiki-highlighted code
-// (its grammars load on demand). Raw HTML in the Markdown is not rendered.
+// (its grammars load on demand). Raw HTML in the Markdown is not rendered, images are not loaded.
 import 'katex/dist/katex.min.css'
 import { memo, useEffect, useState, type ComponentProps } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -50,6 +50,9 @@ const components: ComponentProps<typeof ReactMarkdown>['components'] = {
     if (!lang && !text.includes('\n')) return <code>{children}</code>
     return <CodeBlock code={text.replace(/\n$/, '')} lang={lang ?? 'text'} />
   },
+  // Never fetched: an image in an answer or an imported document would call out to its host when
+  // the page opens (the study guide drops images too, export/render.py).
+  img: ({ alt }) => <span className="text-muted-foreground">[{alt}]</span>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}

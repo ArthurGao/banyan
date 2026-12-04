@@ -1172,6 +1172,7 @@ owner 2026-12-05：把一份 HTML / Markdown（例如 claude.ai artifact 另存�
 收尾（2026-12-05）：PostgreSQL 与 SQLite 各 760 通过；ruff、mypy、import-linter（8 条契约）绿；前端 174 通过、typecheck、lint、build 通过；e2e 18 通过（三个视口，含导入）。**未完成**：真实手册的导入与截图——需要 owner 把 artifact 另存为 HTML（测试用的是从手册裁下的样本）。
 - simplify：解析放进线程（`asyncio.to_thread`，最大 5 MB 不卡事件循环）；建树改为预先分配 uuid7、按表各 flush 一次（原来每节点两次）；语言检测合成一个 `detect_language`，HTML 不再测两遍；`_flank` 只读相邻文本的首尾字符；预览去掉可推导的 `depth`、`has_body`（顺带修了第三层缩进两次）；对话框的语言由请求推导。**顺带发现的缺陷**：导入的小节被算作"回答"，用量页和学习指南页脚都多算——加 `ANSWER_SOURCES`（`models/enums.py`），先写失败测试再修。未采纳：在渲染器层修 CJK 粗体规则（两个渲染器都要加依赖，留作后续）；和 `OutlineDraft` 抽公共单选组件（超出本次改动）；文件名改从 provenance 取（设计要求徽章写文件名，`path` 里已有）。
 - Codex：一条 P2，确认——Markdown 里的图片原样存下，打开节点时浏览器会去请求外链（与设计"图片不导入、留占位"不符）。修复：代码块与行内代码之外的 `![alt](…)`、`![alt][ref]` 换成 `[image: alt]` / `[图片：alt]` 并计入警告，先红后绿。它顺带提到的 Markdown 里的原始 `<img>`：前端 react-markdown 不开 rehype-raw、导出用 `html=False`，原始 HTML 不渲染，不另处理。
+- 提交后的安全审查（2026-12-05），四条：(1) HTML 正文里字面写着的 `![x](url)` 会被当成图片——HTML 也过一遍 `replace_images`；(2) 正则认图片和 CommonMark 不完全一致（如 `![a [b]](url)`）——根上的修法放在前端渲染器：`img` 一律显示成 `[alt]`、不加载（学习指南本来就不放图片），对模型回答也一样；(3) 行内代码的正则在一行里回溯，1.3 MB 用了 69 秒——改成按反引号串长度建索引的线性扫描；(4) 导入正文不包标签进提示词：这是 owner 选的信任级别 A，按设计不改。前三条先红后绿。
 
 ### 之后（v2 候选）
 

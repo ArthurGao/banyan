@@ -100,3 +100,13 @@ def test_images_become_placeholders_outside_code() -> None:
     assert "![kept](https://example.com/in-code.png)" in body
     assert "`![inline](x.png)`" in body
     assert [(w.kind, w.count) for w in doc.warnings] == [("image", 2)]
+
+
+def test_long_line_of_backticks_parses_in_linear_time() -> None:
+    import time
+
+    started = time.monotonic()
+    # Backtick runs of falling length: a backtracking code-span regex took 69 s on 1.3 MB.
+    line = "".join("`" * k + "a" for k in range(800, 0, -1))
+    md("# T\n## A\nx " + line + "\n")  # text first: a line opening with ``` is a fence
+    assert time.monotonic() - started < 1.0

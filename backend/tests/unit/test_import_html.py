@@ -138,3 +138,10 @@ def test_bold_ending_in_punctuation_still_renders_bold() -> None:
     rendered = MarkdownIt("commonmark").render(body)
     assert "<strong>非目标。</strong>" in rendered
     assert "**" not in rendered
+
+
+def test_image_syntax_in_text_becomes_placeholder() -> None:
+    # Text that reads as Markdown image syntax would fetch its URL once rendered (security review).
+    doc = html("<h2>A</h2><p>see ![x](https://example.com/p.png) here</p>", language="en")
+    assert "![x]" not in doc.sections[0].body_md
+    assert "[image: x]" in doc.sections[0].body_md

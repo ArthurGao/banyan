@@ -15,3 +15,11 @@ test('LaTeX \\( \\) and \\[ \\] delimiters render as math', () => {
   })
   expect(outside.textContent?.trim()).toBe('is continuous at , but')
 })
+
+test('an image is never loaded: its alt text shows instead', () => {
+  const { container } = render(
+    <MarkdownImpl text={'see ![chart](https://example.com/p.png) and ![a [b]](https://example.com/q.png)'} />,
+  )
+  expect(container.querySelectorAll('img')).toHaveLength(0)
+  expect(container.textContent).toBe('see [chart] and [a [b]]')
+})

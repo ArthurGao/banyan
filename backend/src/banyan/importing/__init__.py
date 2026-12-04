@@ -61,7 +61,9 @@ def parse_document(
         named, goal, headings = parse_markdown(text)  # named: the front matter's title
     else:
         page = parse_html(decode(data), language=language)
-        _, _, headings = parse_markdown(page.markdown)
+        # <img> became placeholders while converting; text that reads as image syntax goes too.
+        markdown, _ = replace_images(page.markdown, IMAGE_LABEL[page.language])
+        _, _, headings = parse_markdown(markdown)
         named, goal = page.title, page.goal or ""  # named: the <title> element
         language, languages_found = page.language, page.languages_found
         counts.update(page.counts)
