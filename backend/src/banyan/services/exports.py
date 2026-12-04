@@ -12,7 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from banyan.export import ExportNode, render_study_guide
 from banyan.jobs.queue import error_text
-from banyan.models import Branch, Export, ExportStatus, Message, MessageStatus, Node, NodeNotes
+from banyan.models import (
+    ANSWER_SOURCES,
+    Branch,
+    Export,
+    ExportStatus,
+    Message,
+    MessageStatus,
+    Node,
+    NodeNotes,
+)
 from banyan.services import outline, topics
 from banyan.services.lookup import get_or_404
 
@@ -74,7 +83,7 @@ async def _sources(s: AsyncSession, topic_id: uuid.UUID) -> dict[str, int]:
         .where(
             Node.topic_id == topic_id,
             Message.status == MessageStatus.DONE,
-            Message.source.is_not(None),
+            Message.source.in_(ANSWER_SOURCES),
         )
         .group_by(Message.source)
     )

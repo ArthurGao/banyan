@@ -5,9 +5,10 @@ import { Badge } from '@/components/ui/badge'
 
 // The accent marks what came from the knowledge base: `kb` is filled green with a book, `mixed`
 // outlined green, `llm` / `web` outlined neutral (comp A).
-const VARIANT = { kb: 'kb', mixed: 'kb-outline', llm: 'quiet', web: 'quiet' } as const
+const VARIANT = { kb: 'kb', mixed: 'kb-outline', llm: 'quiet', web: 'quiet', imported: 'quiet' } as const
 
-export function SourceBadge({ source }: { source: Source }) {
+/** `file`: the document an imported explanation came from (design §5.6). */
+export function SourceBadge({ source, file }: { source: Source; file?: string | null }) {
   const { t } = useTranslation()
   return (
     <Badge
@@ -18,6 +19,7 @@ export function SourceBadge({ source }: { source: Source }) {
     >
       {source === 'kb' && <BookMarked aria-hidden />}
       {t(`message.sourceFrom.${source}`)}
+      {file && ` · ${file}`}
     </Badge>
   )
 }

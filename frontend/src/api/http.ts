@@ -88,6 +88,13 @@ export async function request<T>(method: string, path: string, body?: unknown, {
   return (await response.json()) as T
 }
 
+/** POST a multipart form (a file upload); the browser sets the content type and boundary. */
+export async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(url(path), { method: 'POST', headers: headers(false), body: form })
+  if (!response.ok) throw await problem(response)
+  return (await response.json()) as T
+}
+
 /** Fetch a text body (the export HTML). */
 export async function requestText(path: string): Promise<string> {
   const response = await fetch(url(path), { headers: headers(false, 'text/html') })

@@ -1,0 +1,55 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width">
+<style>body{margin:0}</style></head><body>
+<title>llm-steward 学习手册</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display">
+<script>window.evil = 1</script>
+<nav class="toc" aria-label="目录">
+  <p>Contents</p>
+  <ol>
+    <li><a href="#what"><span>1</span><span><span class="zh">它是什么</span><span class="en">What it is</span></span></a></li>
+  </ol>
+</nav>
+<main>
+<div class="lang" role="group"><button type="button" data-set="bi">中 / EN</button></div>
+<header class="doc-head">
+  <div class="hb">
+    <div><span>Project</span><b>llm-steward</b></div>
+    <div><span>Date</span><b>2026-11-12</b></div>
+  </div>
+  <h1><span class="zh">llm-steward 学习手册</span><span class="en">llm-steward Field Guide</span></h1>
+  <p class="lede zh">一个 AI 记忆与知识的<b>治理层</b>（governance layer）：它决定 agent 可以记住什么。</p>
+  <p class="lede en">A <b>governance layer</b> for AI memory and knowledge: it decides what an agent may remember.</p>
+</header>
+
+<h2 id="what"><span class="n">1</span><span class="zh">它是什么，解决什么问题</span><span class="en">What it is and what it solves</span></h2>
+<p class="zh">名字来自数据治理里的 <i>data steward</i>（数据管家）。</p>
+<p class="en">The name comes from the <i>data steward</i> in data governance.</p>
+<div class="note">
+  <p class="zh"><b>非目标。</b>llm-steward 本身不做抽取算法。</p>
+  <p class="en"><b>Non-goals.</b> llm-steward itself does no extraction.</p>
+</div>
+<p class="zh">架构图：<img src="data:image/png;base64,AAAA" alt="arch"> 见下节，<a href="javascript:alert(1)" onclick="steal()">点这里</a>，或 <a href="https://example.com/doc">文档</a>。</p>
+<p class="en">See the diagram <a href="https://example.com/doc">docs</a>.</p>
+
+<h2 id="arch"><span class="n">2</span><span class="zh">总体架构：治理层 + adapter</span><span class="en">Architecture: governance layer + adapters</span></h2>
+<p class="zh">一个 FastAPI 服务，分四层。</p>
+<p class="en">One FastAPI service in four layers.</p>
+<pre class="mermaid">
+flowchart TB
+  A[Callers] --> B[Access]
+</pre>
+<h3><span class="zh">三条架构规则</span><span class="en">Three architecture rules</span></h3>
+<ol class="steps">
+  <li><span><b class="zh">只把生效的知识同步出去。</b><b class="en">Only effective knowledge is synced out.</b></span></li>
+</ol>
+<h3><span class="zh">三种部署组合</span><span class="en">Three deployment profiles</span></h3>
+<div class="tbl"><table>
+  <thead><tr><th>profile</th><th>Own DB</th><th><span class="zh">适用</span><span class="en">For</span></th></tr></thead>
+  <tbody>
+    <tr><td class="mono">native</td><td>SQLite</td><td><span class="zh">开发、测试</span><span class="en">dev, tests</span></td></tr>
+  </tbody>
+</table></div>
+<pre><code class="language-python">print("hello")
+</code></pre>
+</main>
+</body></html>

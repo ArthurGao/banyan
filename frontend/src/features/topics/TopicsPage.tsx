@@ -1,7 +1,7 @@
 // The topic list (design §11.2), grouped by project once there is one; topics in no project come
 // last. Deleting a project keeps its topics (design §4).
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { FileUp, MoreHorizontal, Plus } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -12,6 +12,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { QueryError, QueryLoading } from '@/components/QueryState'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ImportDocumentDialog } from '@/features/topics/ImportDocumentDialog'
 import { NewTopicDialog } from '@/features/topics/NewTopicDialog'
 import { ProjectDialog } from '@/features/topics/projects'
 import { toastError } from '@/lib/errors'
@@ -25,6 +26,7 @@ export function TopicsPage() {
   const topics = useTopics()
   const projects = useProjects()
   const [creating, setCreating] = useState<{ projectId: string | null } | null>(null)
+  const [importing, setImporting] = useState<{ projectId: string | null } | null>(null)
   const [naming, setNaming] = useState<Naming>(null)
   const [deleting, setDeleting] = useState<ProjectOut | null>(null)
   const remove = useMutation({
@@ -63,6 +65,10 @@ export function TopicsPage() {
             <Plus aria-hidden />
             {t('projects.new')}
           </Button>
+          <Button variant="outline" onClick={() => { setImporting({ projectId: null }) }}>
+            <FileUp aria-hidden />
+            {t('topics.import')}
+          </Button>
           <Button onClick={() => { setCreating({ projectId: null }) }}>
             <Plus aria-hidden />
             {t('topics.new')}
@@ -79,7 +85,7 @@ export function TopicsPage() {
             const list = inProject(p.id)
             return (
               <Group key={p.id} title={p.title} count={list.length}
-                menu={<ProjectMenu project={p} onNewTopic={() => { setCreating({ projectId: p.id }) }} onRename={() => { setNaming({ project: p }) }} onDelete={() => { setDeleting(p) }} />}
+                menu={<ProjectMenu project={p} onNewTopic={() => { setCreating({ projectId: p.id }) }} onImport={() => { setImporting({ projectId: p.id }) }} onRename={() => { setNaming({ project: p }) }} onDelete={() => { setDeleting(p) }} />}
               >
                 {list.length > 0 ? <TopicList topics={list} /> : <p className="border-y px-1 py-4 text-sm text-muted-foreground">{t('projects.empty')}</p>}
               </Group>
@@ -93,6 +99,7 @@ export function TopicsPage() {
         </div>
       )}
       <NewTopicDialog key={creating?.projectId ?? 'none'} open={creating !== null} projectId={creating?.projectId ?? null} onOpenChange={(open) => { if (!open) setCreating(null) }} />
+      <ImportDocumentDialog key={`import-${importing?.projectId ?? 'none'}-${importing ? 'open' : 'closed'}`} open={importing !== null} projectId={importing?.projectId ?? null} onOpenChange={(open) => { if (!open) setImporting(null) }} />
       {naming && <ProjectDialog project={naming.project} onClose={() => { setNaming(null) }} />}
       <ConfirmDialog
         open={deleting !== null}
@@ -107,7 +114,7 @@ export function TopicsPage() {
   )
 }
 
-function ProjectMenu({ project, onNewTopic, onRename, onDelete }: { project: ProjectOut; onNewTopic: () => void; onRename: () => void; onDelete: () => void }) {
+function ProjectMenu({ project, onNewTopic, onImport, onRename, onDelete }: { project: ProjectOut; onNewTopic: () => void; onImport: () => void; onRename: () => void; onDelete: () => void }) {
   const { t } = useTranslation()
   return (
     <DropdownMenu>
@@ -118,6 +125,7 @@ function ProjectMenu({ project, onNewTopic, onRename, onDelete }: { project: Pro
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onNewTopic}>{t('projects.newTopicHere')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onImport}>{t('projects.importHere')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={onRename}>{t('projects.rename')}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={onDelete}>{t('projects.delete')}</DropdownMenuItem>

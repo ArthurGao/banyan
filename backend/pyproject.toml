@@ -33,6 +33,8 @@ dependencies = [
     "lite-aicli[hub,claude,serve]",
     "aiosqlite>=0.20",
     "platformdirs>=4",
+    "beautifulsoup4==4.15.0",
+    "markdownify==1.2.4",
 ]
 
 [project.scripts]
@@ -114,12 +116,26 @@ type = "layers"
 layers = [
     "banyan.api | banyan.worker",
     "banyan.services",
-    "banyan.pipeline | banyan.export",
+    "banyan.pipeline | banyan.export | banyan.importing",
     # The client edition's implementation of the StewardClient Protocol (design §14).
     "banyan.knowledge",
     "banyan.llm | banyan.tools | banyan.steward",
     "banyan.models",
     "banyan.storage",
+]
+
+[[tool.importlinter.contracts]]
+name = "Document import parses only: no database, no models (design §5.6)"
+type = "forbidden"
+source_modules = ["banyan.importing"]
+forbidden_modules = [
+    "banyan.models",
+    "banyan.storage",
+    "banyan.llm",
+    "banyan.steward",
+    "banyan.knowledge",
+    "banyan.tools",
+    "sqlalchemy",
 ]
 
 [[tool.importlinter.contracts]]
@@ -129,6 +145,7 @@ source_modules = [
     "banyan.services",
     "banyan.pipeline",
     "banyan.export",
+    "banyan.importing",
     "banyan.llm",
     "banyan.tools",
     "banyan.steward",

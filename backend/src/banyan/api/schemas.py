@@ -411,3 +411,28 @@ class LlmChoiceIn(BaseModel):
         default=False,
         description="The learner accepted Antigravity's risk (needed once for Gemini)",
     )
+
+
+class PreviewNode(BaseModel):
+    title: str
+    chars: int = Field(description="Length of the section's own text; 0: made when opened")
+    children: list["PreviewNode"]
+
+
+class PreviewWarning(BaseModel):
+    kind: Literal["deep_heading", "image", "mermaid"]
+    count: int
+
+
+class DocumentPreview(BaseModel):
+    """What an imported document would become (design §5.6); nothing is written."""
+
+    title: str
+    goal: str | None
+    format: Literal["html", "md"]
+    language: Literal["zh", "en"]
+    languages_found: list[Literal["zh", "en"]] = Field(
+        description="Both when the document is bilingual: the learner picks one"
+    )
+    nodes: list[PreviewNode]
+    warnings: list[PreviewWarning]

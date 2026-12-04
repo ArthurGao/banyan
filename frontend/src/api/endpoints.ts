@@ -7,6 +7,7 @@ import type {
   BranchPatch,
   CandidatePageOut,
   ClassifyOut,
+  DocumentPreview,
   EstimateOut,
   ExplainMode,
   ExportOut,
@@ -37,7 +38,7 @@ import type {
   TopicSummary,
   TopicUsageOut,
 } from '@/api/generated'
-import { ApiError, request, requestText } from '@/api/http'
+import { ApiError, request, requestForm, requestText } from '@/api/http'
 import { postStream, type StreamEvent } from '@/api/sse'
 
 type OnEvent = (e: StreamEvent) => void
@@ -129,4 +130,18 @@ export const api = {
     request<undefined>('POST', `/v1/memory/candidates/${id}`, { decision, note }),
 
   usage: () => request<TopicUsageOut[]>('GET', '/v1/usage'),
+
+  previewDocument: (file: File, language: DocLanguage | null) =>
+    postForm<DocumentPreview>('/v1/imports/document/preview', { file, language }),
+  importDocument: (file: File, fields: { language: DocLanguage | null; title: string | null; projectId: string | null }) =>
+    postForm<TopicDetail>('/v1/imports/document', { file, language: fields.language, title: fields.title, project_id: fields.projectId }),
+}
+
+export type DocLanguage = DocumentPreview['language']
+
+/** A multipart form of the fields that are set (a null field is left out). */
+function postForm<T>(path: string, fields: Record<string, File | string | null>): Promise<T> {
+  const form = new FormData()
+  for (const [k, v] of Object.entries(fields)) if (v !== null) form.append(k, v)
+  return requestForm<T>(path, form)
 }

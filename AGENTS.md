@@ -72,8 +72,9 @@ v0.3.1 brings Windows and the Codex / Gemini (Antigravity) drivers. Tests pick t
    model. No business code imports a vendor SDK or names a model. A failed call raises. A role with no
    model is a startup error.
 5. **Provenance on every answer.** Each assistant message records its `source` (`kb` | `llm` | `web` |
-   `mixed`), the pipeline `path`, `role:provider:model`, citations (steward entry ids, URLs) and token
-   usage. The UI shows the source. Web-derived KB proposals carry `url`, `fetched_at` and `valid_to`.
+   `mixed` | `imported`), the pipeline `path`, `role:provider:model`, citations (steward entry ids, URLs) and token
+   usage. The UI shows the source. An `imported` explanation (design §5.6) is the text of a document the learner
+   imported: provenance `import:<html|md>:<file name>`, no citations, no token usage, the file named in the UI. Web-derived KB proposals carry `url`, `fetched_at` and `valid_to`.
 6. **Writes to steward tied to Banyan's own state never happen in a request handler.** KB proposals,
    episodes and feedback are enqueued in Banyan's `jobs` table in the same transaction as the message,
    and pushed by the worker with retries. (Reads — retrieval — happen in the request.) The one

@@ -108,3 +108,14 @@ test('"New topic here" creates the topic in that project', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Generate the outline' }))
   await waitFor(() => { expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/topics')?.body).toMatchObject({ title: 'Indexes', project_id: 'p1' }) })
 })
+
+test('import document opens the import dialog, from the top and from a project', async () => {
+  mockApi({ 'GET /v1/projects': () => json([project('p1', 'Databases')]), 'GET /v1/topics': () => json([]) })
+  renderWithApp(<TopicsPage />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Import document' }))
+  expect(await screen.findByRole('dialog', { name: 'Import a document' })).toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(screen.getByRole('button', { name: 'Project actions: Databases' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Import a document here' }))
+  expect(await screen.findByRole('dialog', { name: 'Import a document' })).toBeInTheDocument()
+})

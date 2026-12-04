@@ -4,6 +4,7 @@ schema (storage/db.py)."""
 from banyan.models.base import Base
 from banyan.models.enums import (
     ACTIVE_RUN,
+    ANSWER_SOURCES,
     BranchKind,
     ErrorKind,
     ExplainMode,
@@ -38,6 +39,7 @@ from banyan.models.tables import (
 
 __all__ = [
     "ACTIVE_RUN",
+    "ANSWER_SOURCES",
     "Base",
     "Branch",
     "BranchKind",

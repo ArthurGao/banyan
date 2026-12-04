@@ -169,7 +169,7 @@ messages
   branch_id, role (user|assistant)
   status (streaming|done|aborted|failed)   -- user 消息恒为 done；见 §9 提交点与中断语义
   content_md
-  source (kb|llm|web|mixed|null)       -- user 消息为 null
+  source (kb|llm|web|mixed|imported|null)  -- user 消息为 null；imported = 导入文档的原文讲解（§5.6，迁移 0013）
   path jsonb          -- 走过的 pipeline 步骤与判定结果（§6.4）
   provenance text     -- role:provider:model，多个用逗号分隔
   citations jsonb     -- [{kind: kb, entry_id, item_id, retrieval_id}, {kind: web, url, title, fetched_at}]
@@ -276,6 +276,10 @@ exports
 ### 5.4 节点笔记
 
 每次讲解完成、或支线中一条答案被用户标 good / 关闭支线时，入队 `notes_update`。`notes.update` 角色读取当前笔记与新内容，输出新的结构化笔记（JSON，经 Pydantic 校验）。笔记是 HTML 导出的唯一来源。
+
+### 5.6 导入文档（2026-12-05）
+
+上传一个 `.html` / `.md` 文件，预览后建成一个主题：标题层级成树（唯一的 `h1` 是主题标题，`h2` 第一层，`h3` 第二层……），每节原文是该节点的讲解（main 分支上一条 `source=imported` 的 assistant 消息，不调 LLM、不花 token），主题直接 `outline_status=confirmed`、`explain_mode=manual`。导入不入队 `kb_propose` / `episode_submit` / `notes_update` / `node_explain`。导入的讲解不接受反馈、不能重新生成；提问时与模型写的讲解同等进入上下文（owner 2026-12-05 选信任级别 A），`notes.update` 包装它时 `kind=imported`。解析规则、清洗与双语处理见 `docs/superpowers/specs/2026-12-05-doc-import-design.md` §5–§6。
 
 ### 5.5 学习状态
 
@@ -636,6 +640,8 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | GET | `/memory/candidates` | 待确认的 KB 候选卡片（steward `awaiting_user`，§8.5） |
 | POST | `/memory/candidates/{id}` | `{decision: accept|reject, note}`（204；已决定 409）。记忆页的写入同步调用 steward，steward 不可用或未配置时 503（§8.5） |
 | GET | `/usage` | 每个主题：已提交答案数、KB 答案数、命中率、各 role token、估算节省（KB 答案数 × 本主题强模型答案平均 token）；`?topic_id=` 只看一个 |
+| POST | `/imports/document/preview` | 导入文档预览（multipart：`file`、`language?`）：标题、goal、语言、节点树（标题、层级、字数、有无正文）、警告；不写库（§5.6，2026-12-05） |
+| POST | `/imports/document` | 导入文档（multipart：`file`、`language?`、`title?`、`project_id?`），一个事务建主题、节点与 `imported` 讲解；返回同 `GET /topics/{id}`；不支持的格式、没有标题、超过 `BANYAN_IMPORT_MAX_BYTES` / `BANYAN_IMPORT_MAX_NODES`、不存在的 project 均 422 |
 | GET | `/health` | 分层健康检查（见下） |
 
 `/health` 返回 `{status: ok|degraded|down, checks: {db, steward, search, roles: {<role>: ok|unreachable}, aicli}}}`。`aicli`（A4）是
@@ -715,8 +721,9 @@ error     {code, message}
 
 - 大纲树：进度标记（未开始 / 学习中 / 完成）、拖动排序、插入前置节点；编辑模式下可跨层移动（owner 2026-12-03，参照 Notion / OneNote）：拖动时横向每移一格缩进升降一级，落点受上下两行和层数上限约束，不合法的位置放下无效；菜单有“升级”（移到原父节点之后，后面的兄弟节点留在原处）和“降级”（成为前一个兄弟节点的最后一个子节点），`Alt+Shift+←/→/↑/↓` 同样操作；移动先在界面上生效，服务器结果回来后替换。层数上限由 `BANYAN_OUTLINE_MAX_LEVELS` 决定（`GET /topics/{id}` 的 `max_levels`）；调低后已有的更深节点保留、可以重排，但任何移动都不能让节点变得比上限更深；节点下缩进列出它的提问支线，点击直接进入，当前支线高亮，已关闭的弱化；编辑大纲时不显示支线（owner 2026-12-01）。
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
-- 消息：来源徽章（KB / 模型 / 联网 / 混合）、引用列表、反馈按钮；流式输出时状态行显示当前步骤。
+- 消息：来源徽章（KB / 模型 / 联网 / 混合 / 导入 · 文件名）、引用列表、反馈按钮（导入的讲解没有反馈按钮）；流式输出时状态行显示当前步骤。
 - 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。有 project 时最后一步可选所属 project。
+- 导入文档（2026-12-05）：主题列表“新建主题”旁与 project 菜单里的“导入文档”，对话框内选文件 → 预览树与警告（双语时选语言）→ 导入后跳到第一个节点。
 - 主题列表（2026-12-03）：有 project 时按 project 分组（按创建时间），不在任何 project 里的主题排在最后的“未分组”；没有 project 时仍是一个平铺列表。每组的菜单：在此新建主题、重命名、删除（确认框说明主题保留）。主题设置页可改所属 project。
 - 全部生成进度：主题页顶部进度条（已完成 / 总数、已用 token / 预算），暂停、继续、取消、追加预算；大纲树中节点显示“生成中 / 失败（可重试）”。
 - 快速提问：全局输入框，提交后显示归到哪个节点，可修改；无合适节点时提示新增节点（§5.3）。
@@ -1151,6 +1158,20 @@ owner 2026-12-03 要求在主题之上加 project，并评估多个主题能否�
   Codex review 一项：P2"`GET /projects` 没有 §9 写的主题数"——驳回实现、改文档：这个数是 simplify 有意去掉的（前端从未读取），§9 原文是实现前写的，已改为与实现一致。没有其他发现。
   **事故（2026-12-03，修复后补记）**：0012 在 owner 的客户端库上升级时删掉了全部节点、支线、消息和笔记。SQLite 的 batch 会复制表再 DROP 旧表，而 Banyan 的 SQLite 连接开着 `foreign_keys`，DROP `topics` 触发 `ON DELETE CASCADE`（0011 对 `nodes` 也一样：从旧版本升级会删掉支线和消息）。测试没发现，因为升级测试用的是空库。修复：`migrations/env.py` 在 SQLite 上迁移前关外键、迁移后跑 `PRAGMA foreign_key_check`；`test_sqlite_revisions_keep_the_learners_rows` 带数据降到 baseline 再升回，修复前红、修复后绿。owner 的数据从 SQLite 空闲页恢复了一部分（differentiation 39 个节点、1 篇讲解、1 份笔记；postgresql rls 的大纲没能找回，主题退回草稿，讲解在本地知识库文件夹里还在），原库备份在 `~/Library/Application Support/Banyan-rescue-2026-12-03/`。
   另：`test_jobs.py::test_many_workers_never_claim_the_same_job`（20 个并发 claim）在 PG 上偶发失败（第一次全量运行与一次单独重跑各失败一次），之后的单独运行与全量运行都通过；本次改动不碰任务表，原因未查，留作已知不稳定测试。
+
+### 2026-12-05 — 导入文档
+
+owner 2026-12-05：把一份 HTML / Markdown（例如 claude.ai artifact 另存的 HTML）导入成主题，按 h2 / h3 建树，在节点上继续学习、提问。原文作讲解（方案 A）、后端解析（方案 1）、导入原文与模型讲解同等信任（A）都是 owner 选的。设计：`docs/superpowers/specs/2026-12-05-doc-import-design.md`；计划：`docs/superpowers/plans/2026-12-05-doc-import.md`。改了 §4、§5.6、§9、§11.2 与 `AGENTS.md` 规则 5。
+
+- [x] `messages.source` 加 `imported`（迁移 0013，batch，两种方言；有 imported 消息时降级先报错，不改写来源）
+- [x] `banyan/importing/`：Markdown 与 HTML 解析成树（h1 规则、跳级、超限并入正文、去节号、双语只留一种、清洗、Mermaid 代码块、图片占位、GFM 表格）
+- [x] `services/doc_import.py` 与 `/imports/document/preview`、`/imports/document`；导入讲解不接受反馈；笔记里 `kind=imported`
+- [x] 前端导入对话框、来源徽章、导入讲解无反馈按钮
+- [ ] 验收：两种方言全套、前端全套、e2e 三个视口；导入真实的《llm-steward 学习手册》并截图
+
+收尾（2026-12-05）：PostgreSQL 与 SQLite 各 760 通过；ruff、mypy、import-linter（8 条契约）绿；前端 174 通过、typecheck、lint、build 通过；e2e 18 通过（三个视口，含导入）。**未完成**：真实手册的导入与截图——需要 owner 把 artifact 另存为 HTML（测试用的是从手册裁下的样本）。
+- simplify：解析放进线程（`asyncio.to_thread`，最大 5 MB 不卡事件循环）；建树改为预先分配 uuid7、按表各 flush 一次（原来每节点两次）；语言检测合成一个 `detect_language`，HTML 不再测两遍；`_flank` 只读相邻文本的首尾字符；预览去掉可推导的 `depth`、`has_body`（顺带修了第三层缩进两次）；对话框的语言由请求推导。**顺带发现的缺陷**：导入的小节被算作"回答"，用量页和学习指南页脚都多算——加 `ANSWER_SOURCES`（`models/enums.py`），先写失败测试再修。未采纳：在渲染器层修 CJK 粗体规则（两个渲染器都要加依赖，留作后续）；和 `OutlineDraft` 抽公共单选组件（超出本次改动）；文件名改从 provenance 取（设计要求徽章写文件名，`path` 里已有）。
+- Codex：一条 P2，确认——Markdown 里的图片原样存下，打开节点时浏览器会去请求外链（与设计"图片不导入、留占位"不符）。修复：代码块与行内代码之外的 `![alt](…)`、`![alt][ref]` 换成 `[image: alt]` / `[图片：alt]` 并计入警告，先红后绿。它顺带提到的 Markdown 里的原始 `<img>`：前端 react-markdown 不开 rehype-raw、导出用 `html=False`，原始 HTML 不渲染，不另处理。
 
 ### 之后（v2 候选）
 

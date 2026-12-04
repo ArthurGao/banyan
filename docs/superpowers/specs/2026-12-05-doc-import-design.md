@@ -101,7 +101,7 @@ llm-steward 学习手册                    ← <h1>，topic 标题
 
 ### 5.3 双语
 
-判定为双语：HTML 里同时存在 `class` 含 `zh` 与含 `en` 的元素（owner 的 artifact 的写法）。这时预览给出语言选择，
+判定为双语：HTML 里同时存在 class **token** 恰为 `zh` 与恰为 `en` 的元素（owner 的 artifact 的写法：`<p class="lede zh">`、`<span class="en">`；按 token 而不是子串，`content`、`hidden` 不算）。这时预览给出语言选择，
 导入时删掉另一种语言的元素；标题里的双语 `span` 同样处理。topic 的 `language` 设为所选语言。
 不是双语时不做处理，`language` 按正文中 CJK 字符占比判断：超过 30% 为 `zh`，否则 `en`。 **[agent]**
 Markdown 不做双语判定。
@@ -127,11 +127,11 @@ Markdown 不做双语判定。
 
 一个事务内：
 
-1. 调用现有 `create_topic` 的同一套逻辑建 topic（`title`、`goal`、`language`、`project_id`；`level` 取默认值），
-   因而 Server 版照常入队 `collection_ensure`，Client 版照常建本地知识文件夹。
+1. 把 `create_topic` 拆出只 `flush` 不提交的 `add_topic`（`create_topic` = `add_topic` + `commit`，行为不变），导入调用 `add_topic` 建 topic（`title`、`goal`、`language`、`project_id`；`level` 取默认值），
+   因而两版都入队 `collection_ensure`（Client 版的处理器建本地知识文件夹）。
 2. 按先序建节点：`origin=outline`、`status=not_started`、`depth` 与 `position` 按树。 **[agent]**（不新增 `NodeOrigin`，省一次枚举迁移）
 3. 正文非空的节点：建 `kind=main` 分支，写一条 assistant 消息：`status=done`、`content_md=正文`、`source=imported`、
-   `provenance=import:<html|md>:<文件名>`、`path={"kind": "import", "file": <文件名>, "format": <html|md>, "sha256": <文件哈希>, "language": <所选语言>}`、
+   `provenance=import:<html|md>:<文件名>`、`path=[{"step": "import", "status": "ok", "detail": {"file": <文件名>, "format": <html|md>, "sha256": <文件哈希>, "language": <所选语言>}}]`（`messages.path` 是 `PathEntry` 列表）、
    `citations=[]`、不写 `usage_log`（没有 LLM 调用）。现有的 `explanation()` 查询（main 分支上第一条当前 assistant 消息）因此直接把它当讲解。
 4. `outline_status=confirmed`，`explain_mode=manual`。
 5. **不入队** `kb_propose`、`episode_submit`、`notes_update`、`node_explain`。
@@ -141,6 +141,9 @@ Markdown 不做双语判定。
 
 **导入讲解的行为**（各处按 `source == imported` 判断）：
 
+- **信任级别（owner 选 A，2026-12-05）**：导入原文是 owner 自己挑的材料，与模型写的讲解同等对待：提问时原样进入上下文（不加 §6.2 的 nonce 包装）。
+  `notes.update` 本来就把讲解包成 `<source-…>`，那里的 `kind` 由 `kb` 改为新的 `imported`（`pipeline/sources.py` 的 `SourceKind` 加一个值），不再把导入内容标成 KB。
+  以后若要导入别人的网页，再改为不可信数据（方案 B）。
 - 提问时作为节点讲解进入上下文，与现在一样截到 `EXPLANATION_CONTEXT_CHARS`（3000 字符）。长节的后半部分不会进上下文；这一版接受，记为已知限制。
 - 不显示反馈按钮（good / wrong / incomplete）：反馈要带 steward 的 `retrieval_id`，导入消息没有；"重答"会让模型改写原文，违背方案 A。 **[agent]**
 - 不能"重新生成讲解"。要换掉可以删节点或手动编辑大纲，这与现有行为一致。
@@ -150,7 +153,7 @@ Markdown 不做双语判定。
 
 | 位置 | 改动 |
 |---|---|
-| §4 `messages.source` | 加 `imported`；迁移 0013：PostgreSQL `ALTER TYPE banyan.message_source ADD VALUE 'imported'`，SQLite 改 CHECK 约束（batch，遵守 0012 事故后的外键规则）；带数据的升 / 降测试 |
+| §4 `messages.source` | 加 `imported`；迁移 0013：`message_source` 在两种方言里都是 VARCHAR + CHECK（`enum_column`，`native_enum=False`），用 batch 删掉并重建 CHECK（同 0011；遵守 0012 事故后的外键规则）。降级时存在 `imported` 消息则失败，先删除再降（同 0011 的做法，不改写来源） **[agent]**；带数据的升 / 降测试 |
 | `AGENTS.md` 规则 5 | `source` 增加 `imported`：provenance 为 `import:<format>:<文件名>`，无 token 用量与引用，UI 显示导入来源。与对话导入草稿（`2026-12-03-chat-import-design.md`）共用这个值，那份草稿审批时 provenance 形如 `import:<provider>:<model>`，两者前缀相同 |
 | §5 | 新增 5.6 "导入文档"，即本文 §3、§6 |
 | §9 | `POST /imports/document/preview`、`POST /imports/document`（见下） |
@@ -176,7 +179,7 @@ Markdown 不做双语判定。
   `pre.mermaid` 变代码块；表格变 GFM；图片变占位；代码块里的 `#` 不算标题；Markdown front matter；无标题 422；超大文件 422。
 - 一份**从那份手册裁剪出的样本**作为测试夹具（几个 h2、一个带 h3 的 h2、一张表、一个 Mermaid、双语段落），断言建出的树。
 - 服务测试（PostgreSQL 与 SQLite 两种方言）：一个事务建出 topic、节点、main 分支与 `imported` 消息；`outline_status=confirmed`、
-  `explain_mode=manual`；**没有**入队 `kb_propose` / `notes_update` / `node_explain` / `episode_submit`；Server 版入队了 `collection_ensure`；
+  `explain_mode=manual`；**没有**入队 `kb_propose` / `notes_update` / `node_explain` / `episode_submit`；入队了 `collection_ensure`；
   `usage_log` 无新行。
 - 在导入的节点上提问：`FakeLLM` 收到的上下文里有原文讲解。
 - 对 `imported` 消息的反馈接口返回 422（后端也拦，不只前端隐藏）。

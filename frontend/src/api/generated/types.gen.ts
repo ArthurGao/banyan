@@ -21,6 +21,42 @@ export type AskBody = {
 };
 
 /**
+ * Body_import_document
+ */
+export type BodyImportDocument = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Language
+     */
+    language?: 'zh' | 'en' | null;
+    /**
+     * Project Id
+     */
+    project_id?: string | null;
+    /**
+     * Title
+     */
+    title?: string | null;
+};
+
+/**
+ * Body_preview_document
+ */
+export type BodyPreviewDocument = {
+    /**
+     * File
+     */
+    file: Blob | File;
+    /**
+     * Language
+     */
+    language?: 'zh' | 'en' | null;
+};
+
+/**
  * BranchCreate
  */
 export type BranchCreate = {
@@ -244,6 +280,44 @@ export type CliOptionOut = {
  */
 export type ConfirmOutline = {
     explain_mode?: ExplainMode;
+};
+
+/**
+ * DocumentPreview
+ *
+ * What an imported document would become (design §5.6); nothing is written.
+ */
+export type DocumentPreview = {
+    /**
+     * Format
+     */
+    format: 'html' | 'md';
+    /**
+     * Goal
+     */
+    goal: string | null;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
+     * Languages Found
+     *
+     * Both when the document is bilingual: the learner picks one
+     */
+    languages_found: Array<'zh' | 'en'>;
+    /**
+     * Nodes
+     */
+    nodes: Array<PreviewNode>;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Warnings
+     */
+    warnings: Array<PreviewWarning>;
 };
 
 /**
@@ -849,6 +923,40 @@ export type PathEntry = {
 };
 
 /**
+ * PreviewNode
+ */
+export type PreviewNode = {
+    /**
+     * Chars
+     *
+     * Length of the section's own text; 0: made when opened
+     */
+    chars: number;
+    /**
+     * Children
+     */
+    children: Array<PreviewNode>;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * PreviewWarning
+ */
+export type PreviewWarning = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Kind
+     */
+    kind: 'deep_heading' | 'image' | 'mermaid';
+};
+
+/**
  * ProjectIn
  *
  * A new project, or a project's new name.
@@ -988,7 +1096,7 @@ export type RunStatus = 'running' | 'paused' | 'budget_exhausted' | 'cancelled' 
 /**
  * Source
  */
-export type Source = 'kb' | 'llm' | 'web' | 'mixed';
+export type Source = 'kb' | 'llm' | 'web' | 'mixed' | 'imported';
 
 /**
  * TopicCreate
@@ -1520,6 +1628,56 @@ export type RetryNodeResponses = {
 };
 
 export type RetryNodeResponse = RetryNodeResponses[keyof RetryNodeResponses];
+
+export type ImportDocumentData = {
+    body: BodyImportDocument;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/document';
+};
+
+export type ImportDocumentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ImportDocumentError = ImportDocumentErrors[keyof ImportDocumentErrors];
+
+export type ImportDocumentResponses = {
+    /**
+     * Successful Response
+     */
+    201: TopicDetail;
+};
+
+export type ImportDocumentResponse = ImportDocumentResponses[keyof ImportDocumentResponses];
+
+export type PreviewDocumentData = {
+    body: BodyPreviewDocument;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/document/preview';
+};
+
+export type PreviewDocumentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PreviewDocumentError = PreviewDocumentErrors[keyof PreviewDocumentErrors];
+
+export type PreviewDocumentResponses = {
+    /**
+     * Successful Response
+     */
+    200: DocumentPreview;
+};
+
+export type PreviewDocumentResponse = PreviewDocumentResponses[keyof PreviewDocumentResponses];
 
 export type ListMemoriesData = {
     body?: never;

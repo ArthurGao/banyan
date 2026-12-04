@@ -42,6 +42,26 @@ async def create_topic(
     instructions: str | None,
     project_id: uuid.UUID | None = None,
 ) -> Topic:
+    topic = await add_topic(
+        s, title=title, goal=goal, level=level, language=language,
+        instructions=instructions, project_id=project_id,
+    )  # fmt: skip
+    await s.commit()
+    return topic
+
+
+async def add_topic(
+    s: AsyncSession,
+    *,
+    title: str,
+    goal: str | None,
+    level: Level,
+    language: Language,
+    instructions: str | None,
+    project_id: uuid.UUID | None = None,
+) -> Topic:
+    """The topic and its collection job, flushed but not committed: the caller's transaction
+    may add more (an imported document's outline, design §5.6)."""
     await check_project(s, project_id)
     topic = Topic(
         title=title,
@@ -62,7 +82,6 @@ async def create_topic(
             idempotency_key=f"collection_ensure:{topic.id}",
         )
     )
-    await s.commit()
     return topic
 
 

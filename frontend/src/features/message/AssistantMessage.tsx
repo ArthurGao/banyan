@@ -56,11 +56,14 @@ export function Citations({ items }: { items: Citation[] }) {
 export function SourceRow({
   source,
   provenance,
+  file,
   citations,
   usage,
 }: {
   source: Source | null
   provenance?: string | null
+  /** The imported document's name, for an imported explanation. */
+  file?: string | null
   citations: number
   usage?: { input: number; output: number } | null
 }) {
@@ -69,7 +72,7 @@ export function SourceRow({
   if (!source && !provenance && facts.length === 0) return null
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-      {source && <SourceBadge source={source} />}
+      {source && <SourceBadge source={source} file={file ?? null} />}
       {facts.length > 0 && <span className="text-[13px] text-muted-foreground">{facts.join(' · ')}</span>}
       {provenance && (
         <span className="ml-auto min-w-0 truncate font-mono text-xs text-muted-foreground" title={provenance}>
@@ -169,6 +172,11 @@ function FeedbackBar({ message, onReanswer, onChanged }: { message: MessageOut; 
   )
 }
 
+function importedFile(path: PathEntry[]): string | null {
+  const file = path.find((p) => p.step === 'import')?.detail?.file
+  return typeof file === 'string' ? file : null
+}
+
 /** A stored assistant message (status `done`). */
 export function AssistantMessage({
   message,
@@ -181,13 +189,16 @@ export function AssistantMessage({
   onChanged: () => void
 }) {
   const citations = message.citations.map(asCitation)
+  // The learner's own document (design §5.6): its name instead of a model, and no feedback.
+  const imported = message.source === 'imported'
+  const file = imported ? importedFile(message.path) : null
   return (
     <article data-message={message.id} data-source={message.source ?? undefined}>
-      <SourceRow source={message.source} provenance={message.provenance} citations={citations.length} />
+      <SourceRow source={message.source} provenance={imported ? null : message.provenance} file={file} citations={citations.length} />
       <Markdown text={message.content_md} />
       <ProvenanceCard citations={citations} path={message.path}>
         {/* A replaced answer takes no more feedback. */}
-        {!message.superseded_by && <FeedbackBar message={message} onReanswer={onReanswer} onChanged={onChanged} />}
+        {!message.superseded_by && !imported && <FeedbackBar message={message} onReanswer={onReanswer} onChanged={onChanged} />}
       </ProvenanceCard>
     </article>
   )

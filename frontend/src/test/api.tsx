@@ -17,13 +17,20 @@ export function mockApi(routes: Record<string, Handler>) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString(), 'http://test')
     const method = init?.method ?? 'GET'
-    const call = { method, path: url.pathname + url.search, body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined }
+    const call = { method, path: url.pathname + url.search, body: bodyOf(init?.body) }
     calls.push(call)
     const handler = routes[`${method} ${url.pathname}`]
     if (!handler) return json({ title: 'not mocked', detail: `${method} ${url.pathname}` }, 404)
     return handler(call)
   })
   return calls
+}
+
+/** A JSON body parsed; a form as an object (a file by its name). */
+function bodyOf(body: BodyInit | null | undefined): unknown {
+  if (typeof body === 'string') return JSON.parse(body) as unknown
+  if (body instanceof FormData) return Object.fromEntries([...body.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]))
+  return undefined
 }
 
 export function renderWithApp(ui: ReactNode, path = '/'): RenderResult {

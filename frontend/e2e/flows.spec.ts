@@ -214,3 +214,38 @@ test('a project groups topics on the list, and a topic made in it lands there', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   await page.screenshot({ path: `test-results/projects-${info.project.name}.png`, fullPage: true })
 })
+
+test('a document is imported as a topic: its headings the outline, its text the explanations', async ({ page }, info) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Import document' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import a document' })
+  await dialog.getByLabel('Document file').setInputFiles(new URL('./fixtures/handbook_sample.html', import.meta.url).pathname)
+  await expect(dialog.getByText('三条架构规则')).toBeVisible()
+  await expect(dialog.getByText('1 Mermaid diagram kept as code')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Topic title' }).fill(`Steward handbook (${info.project.name})`)
+  // The topic list behind it grows with every test's topics, so it may scroll down; never sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: `test-results/import-preview-${info.project.name}.png`, fullPage: true })
+  await dialog.getByRole('button', { name: 'Import' }).click()
+
+  // The first node opens: the section's own text, named as imported, no feedback on it.
+  await expect(page).toHaveURL(/\/nodes\//)
+  const explanation = page.getByRole('region', { name: 'Explanation' })
+  await expect(explanation.getByText('名字来自数据治理里的')).toBeVisible()
+  await expect(explanation.locator('[data-source="imported"]').first()).toContainText('Imported · handbook_sample.html')
+  await expect(explanation.getByRole('button', { name: 'Helpful' })).toHaveCount(0)
+  const nodeUrl = page.url()
+
+  // Asking works as on any node.
+  await page.getByRole('textbox', { name: 'Ask here' }).fill('What does a steward decide?')
+  await page.getByRole('button', { name: 'Ask here' }).click()
+  await expect(page).toHaveURL(/\/branches\//)
+  await expect(page.locator('article[data-message]').last().getByRole('button', { name: 'Wrong' })).toBeVisible({ timeout: 20_000 })
+
+  // The outline follows the headings, numbered by Banyan.
+  await page.goto(nodeUrl.replace(/\/nodes\/.*$/, ''))
+  await expect(page.getByRole('link', { name: /^1 它是什么/ }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: /^2\.2 三种部署组合/ }).first()).toBeVisible()
+  await noHorizontalScroll(page)
+  await page.screenshot({ path: `test-results/import-outline-${info.project.name}.png`, fullPage: true })
+})

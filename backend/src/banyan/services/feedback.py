@@ -6,7 +6,8 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from banyan.models import Branch, Feedback, JobKind, Message, enqueue
+from banyan.errors import Unprocessable
+from banyan.models import Branch, Feedback, JobKind, Message, Source, enqueue
 from banyan.services import branches
 from banyan.services.lookup import get_or_404
 
@@ -17,6 +18,9 @@ async def record_feedback(
     """Stores the verdict and enqueues its jobs, uncommitted: the caller commits, with the
     re-answer's placeholder when it answers again, so a refused re-answer records nothing."""
     message = await branches.get_answer(s, message_id)
+    if message.source == Source.IMPORTED:
+        # The learner's own document (design §5.6): no retrieval to rate, nothing to answer again.
+        raise Unprocessable("an imported explanation takes no feedback")
     branch = await get_or_404(s, Branch, message.branch_id)
     message.feedback, message.feedback_note = feedback, note
     # One job per (answer, verdict): the same verdict given twice is merged, not counted twice.

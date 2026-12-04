@@ -75,6 +75,12 @@ class Source(StrEnum):
     LLM = "llm"
     WEB = "web"
     MIXED = "mixed"
+    IMPORTED = "imported"  # an explanation taken from an imported document (design §5.6)
+
+
+# What answered a question: an imported section is the learner's own text, not an answer, so it is
+# not counted, rated or re-answered (design §5.6).
+ANSWER_SOURCES = (Source.KB, Source.LLM, Source.WEB, Source.MIXED)
 
 
 class Feedback(StrEnum):

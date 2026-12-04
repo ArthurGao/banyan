@@ -7,7 +7,17 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from banyan.models import Branch, Message, MessageRole, MessageStatus, Node, Source, Topic, UsageLog
+from banyan.models import (
+    ANSWER_SOURCES,
+    Branch,
+    Message,
+    MessageRole,
+    MessageStatus,
+    Node,
+    Source,
+    Topic,
+    UsageLog,
+)
 from banyan.services.runs import TOTAL_TOKENS
 
 ANSWERING_ROLES = ("answer.compose", "node.explain")
@@ -46,6 +56,7 @@ async def _one(s: AsyncSession, topic: Topic) -> TopicUsage:
                     Node.topic_id == topic.id,
                     Message.role == MessageRole.ASSISTANT,
                     Message.status == MessageStatus.DONE,
+                    Message.source.in_(ANSWER_SOURCES),
                 )
                 .group_by(Message.source)
             )

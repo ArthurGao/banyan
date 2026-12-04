@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from banyan.pipeline.types import RetrievedSource, WebSource
 
-SourceKind = Literal["kb", "memory", "web"]
+# `imported`: an explanation taken from a document the learner imported (design §5.6).
+SourceKind = Literal["kb", "memory", "web", "imported"]
 
 _TAG_LIKE = re.compile(r"<(?=/?source-)", re.IGNORECASE)
 

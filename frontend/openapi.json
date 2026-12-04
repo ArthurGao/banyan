@@ -22,6 +22,89 @@
         "title": "AskBody",
         "type": "object"
       },
+      "Body_import_document": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zh",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_document",
+        "type": "object"
+      },
+      "Body_preview_document": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zh",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_document",
+        "type": "object"
+      },
       "BranchCreate": {
         "properties": {
           "title": {
@@ -410,6 +493,79 @@
           }
         },
         "title": "ConfirmOutline",
+        "type": "object"
+      },
+      "DocumentPreview": {
+        "description": "What an imported document would become (design §5.6); nothing is written.",
+        "properties": {
+          "format": {
+            "enum": [
+              "html",
+              "md"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "languages_found": {
+            "description": "Both when the document is bilingual: the learner picks one",
+            "items": {
+              "enum": [
+                "zh",
+                "en"
+              ],
+              "type": "string"
+            },
+            "title": "Languages Found",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "goal",
+          "format",
+          "language",
+          "languages_found",
+          "nodes",
+          "warnings"
+        ],
+        "title": "DocumentPreview",
         "type": "object"
       },
       "EstimateOut": {
@@ -1499,6 +1655,56 @@
         "title": "PathEntry",
         "type": "object"
       },
+      "PreviewNode": {
+        "properties": {
+          "chars": {
+            "description": "Length of the section's own text; 0: made when opened",
+            "title": "Chars",
+            "type": "integer"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "chars",
+          "children"
+        ],
+        "title": "PreviewNode",
+        "type": "object"
+      },
+      "PreviewWarning": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "deep_heading",
+              "image",
+              "mermaid"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "PreviewWarning",
+        "type": "object"
+      },
       "ProjectIn": {
         "description": "A new project, or a project's new name.",
         "properties": {
@@ -1733,7 +1939,8 @@
           "kb",
           "llm",
           "web",
-          "mixed"
+          "mixed",
+          "imported"
         ],
         "title": "Source",
         "type": "string"
@@ -2709,6 +2916,98 @@
         "summary": "Retry Node",
         "tags": [
           "generation"
+        ]
+      }
+    },
+    "/v1/imports/document": {
+      "post": {
+        "operationId": "import_document",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_document"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Document",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/document/preview": {
+      "post": {
+        "operationId": "preview_document",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_document"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Document",
+        "tags": [
+          "imports"
         ]
       }
     },

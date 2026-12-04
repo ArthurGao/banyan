@@ -15,9 +15,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from banyan.llm import CallContext, Role, RoleClient, UsageCollector
-from banyan.models import Branch, BranchKind, Feedback, Message, MessageStatus, NodeNotes
+from banyan.models import Branch, BranchKind, Feedback, Message, MessageStatus, NodeNotes, Source
 from banyan.pipeline.record import add_usage, save_usage
-from banyan.pipeline.sources import SourceText, wrap
+from banyan.pipeline.sources import SourceKind, SourceText, wrap
 from banyan.prompts import render
 from banyan.services import branches, outline, topics
 
@@ -150,7 +150,8 @@ async def _material(
     explained = await branches.explanation(s, node_id)
     explanation_id = str(explained.id) if explained else seen.get("explanation")
     if explained is not None and explanation_id != seen.get("explanation"):
-        material.append(SourceText(explanation_id or "", "kb", explained.content_md))
+        kind: SourceKind = "imported" if explained.source == Source.IMPORTED else "kb"
+        material.append(SourceText(explanation_id or "", kind, explained.content_md))
     rows = await s.execute(
         select(Branch, Message)
         .join(Message, Message.branch_id == Branch.id)
