@@ -50,6 +50,10 @@ process); roles can run on the owner's subscription through `liteaicli connect`;
 connector is offline spends no attempt and resumes when it reconnects. Accepted on the owner's machine; the VM
 deployment (only `notes.update` and `node.explain` through the connector) is not done yet.
 
+**Chat import (design §12 I1–I3, §15; owner 2026-12-04)**: Claude.ai / ChatGPT exports organised into learning trees,
+with knowledge cards reviewed before they reach the KB. In progress on branch `feat/chat-import`; behind
+`BANYAN_CHAT_IMPORT_ENABLED` (off) until it is done.
+
 **Client edition (design §12 C0–C5, §14; owner 2026-12-01)**: a zip people download, unzip and run, on SQLite, a
 local Markdown knowledge base and the CLIs they are signed in to — Claude Code, Codex or Antigravity CLI (Gemini),
 chosen on the settings page (C5; Gemini with a warning: Antigravity's terms forbid this use). C0–C5 are done; lite-aicli
@@ -74,7 +78,9 @@ v0.3.1 brings Windows and the Codex / Gemini (Antigravity) drivers. Tests pick t
 5. **Provenance on every answer.** Each assistant message records its `source` (`kb` | `llm` | `web` |
    `mixed` | `imported`), the pipeline `path`, `role:provider:model`, citations (steward entry ids, URLs) and token
    usage. The UI shows the source. An `imported` explanation (design §5.6) is the text of a document the learner
-   imported: provenance `import:<html|md>:<file name>`, no citations, no token usage, the file named in the UI. Web-derived KB proposals carry `url`, `fetched_at` and `valid_to`.
+   imported: provenance `import:<html|md>:<file name>`, no citations, no token usage, the file named in the UI. An `imported` answer from a
+   chat import (design §15) records `import:<provider>:<model|unknown>` as provenance and no citations; the UI says
+   which provider it was imported from. Web-derived KB proposals carry `url`, `fetched_at` and `valid_to`.
 6. **Writes to steward tied to Banyan's own state never happen in a request handler.** KB proposals,
    episodes and feedback are enqueued in Banyan's `jobs` table in the same transaction as the message,
    and pushed by the worker with retries. (Reads — retrieval — happen in the request.) The one

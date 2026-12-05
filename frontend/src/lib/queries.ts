@@ -20,6 +20,8 @@ export const keys = {
   health: ['health'] as const,
   meta: ['meta'] as const,
   llmChoice: ['settings', 'llm'] as const,
+  chatImports: ['chat-imports'] as const,
+  chatImport: (id: string) => ['chat-imports', id] as const,
 }
 
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: api.topics })

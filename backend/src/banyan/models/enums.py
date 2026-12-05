@@ -133,3 +133,28 @@ class ExportStatus(StrEnum):
     PENDING = "pending"
     DONE = "done"
     FAILED = "failed"
+
+
+class ImportProvider(StrEnum):
+    """Where an imported conversation came from (design §15)."""
+
+    CLAUDE = "claude"
+    CHATGPT = "chatgpt"
+
+
+class ImportRunStatus(StrEnum):
+    """A chat import run (design §15). All of them now, so later stages need no CHECK change."""
+
+    PARSED = "parsed"
+    SEGMENTING = "segmenting"
+    GROUPING = "grouping"
+    REVIEW = "review"
+    APPLYING = "applying"
+    DONE = "done"
+    CANCELLED = "cancelled"
+    PAUSED = "paused"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    FAILED = "failed"
+
+
+FINISHED_IMPORT = (ImportRunStatus.DONE, ImportRunStatus.CANCELLED, ImportRunStatus.FAILED)

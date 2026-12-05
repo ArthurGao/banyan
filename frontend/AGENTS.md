@@ -26,6 +26,7 @@ src/
     memory/          memories (pin, delete) and KB cards (accept / reject)
     export/          HTML preview (sandboxed iframe), download, share
     usage/           KB hit rate, tokens per role, savings per topic
+    import/          chat import (design §15): upload an export, choose conversations (behind `chat_import_enabled`)
   components/ui/     shadcn/ui (added with the CLI; shadows removed, 44px targets on touch)
   components/        Markdown (GFM, KaTeX, Shiki on demand), SourceBadge, StatusLine, ResponsiveSplit, ConfirmDialog
   lib/               outline tree helpers, layout breakpoints, useStream, query keys and hooks

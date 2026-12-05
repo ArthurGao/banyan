@@ -23,6 +23,7 @@ export const routes = [
         ],
       },
       { path: 'memory', lazy: page(() => import('@/features/memory/MemoryPage'), (m) => m.MemoryPage) },
+      { path: 'import', lazy: page(() => import('@/features/import/ImportPage'), (m) => m.ImportPage) },
       { path: 'usage', lazy: page(() => import('@/features/usage/UsagePage'), (m) => m.UsagePage) },
       { path: 'settings/ai', lazy: page(() => import('@/features/settings/AiSettingsPage'), (m) => m.AiSettingsPage) },
       { path: '*', element: <NotFound /> },

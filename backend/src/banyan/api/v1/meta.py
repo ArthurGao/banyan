@@ -16,4 +16,5 @@ async def meta(request: Request) -> MetaOut:
         memory_editing=isinstance(state.steward, MemoryEditor),
         web_search=state.web is not None,
         llm_choice=state.llm_choice is not None,
+        chat_import_enabled=state.settings.chat_import_enabled,
     )

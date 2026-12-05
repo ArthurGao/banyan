@@ -13,19 +13,23 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from banyan.models.base import Base, enum_column, utcnow
 from banyan.models.enums import (
+    FINISHED_IMPORT,
     BranchKind,
     ErrorKind,
     ExplainMode,
     ExportStatus,
     Feedback,
+    ImportProvider,
+    ImportRunStatus,
     JobKind,
     JobStatus,
     Language,
@@ -304,3 +308,74 @@ class Job(Base):
     locked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     locked_by: Mapped[str | None] = mapped_column(String(200))
     dedupe_key: Mapped[str | None] = mapped_column(String(200))
+
+
+IMPORT_RUN_ACTIVE_CHECK = (
+    "(active IS NULL) = (status IN ('done', 'cancelled', 'failed')) AND (active IS NULL OR active)"
+)
+
+
+class ImportRun(Base):
+    """One upload of a Claude / ChatGPT export (design §15). One unfinished run at a time (runs
+    share the conversations' watermarks): `active` is True while the run is unfinished and NULL
+    after, set from `status` alone (below), and unique; NULLs are distinct on both dialects."""
+
+    __tablename__ = "import_runs"
+    __table_args__ = (
+        Index("uq_import_runs_one_active", "active", unique=True),
+        # The database holds the pairing too, so no write can leave an unfinished run uncounted.
+        CheckConstraint(IMPORT_RUN_ACTIVE_CHECK, name="ck_import_runs_active_matches_status"),
+    )
+
+    provider: Mapped[ImportProvider] = mapped_column(enum_column(ImportProvider, "import_provider"))
+    status: Mapped[ImportRunStatus] = mapped_column(
+        enum_column(ImportRunStatus, "import_run_status")
+    )
+    # No column default: the ORM would apply it to an explicit None as well.
+    active: Mapped[bool | None] = mapped_column(Boolean)
+    conversation_ids: Mapped[list[uuid.UUID]] = mapped_column(UuidList)  # selected for processing
+    # The upload's conversations as classified then: [{id, state, pending_turns, pending_chars}]
+    items: Mapped[list[dict[str, Any]]] = mapped_column(Json)
+    token_budget: Mapped[int] = mapped_column(Integer)
+    estimate: Mapped[dict[str, Any]] = mapped_column(Json)
+    stats: Mapped[dict[str, Any]] = mapped_column(Json)
+
+    @validates("status")
+    def _activity(self, _: str, status: ImportRunStatus) -> ImportRunStatus:
+        self.active = None if status in FINISHED_IMPORT else True
+        return status
+
+    @property
+    def finished(self) -> bool:
+        return self.status in FINISHED_IMPORT
+
+
+class ImportConversation(Base):
+    """An external conversation, kept across imports so a re-upload is classified against its
+    watermark (design §15): `turns_imported` turns were processed; `prefix_hash` is the hash of
+    those turns, to notice an edited past. Both are advanced only by applying a run (I2)."""
+
+    __tablename__ = "import_conversations"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "external_id", name="uq_import_conversations_provider_external_id"
+        ),
+    )
+
+    provider: Mapped[ImportProvider] = mapped_column(enum_column(ImportProvider, "import_provider"))
+    external_id: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(500))
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_message_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    turns: Mapped[list[dict[str, Any]]] = mapped_column(
+        Json
+    )  # [{role, content_md, created_at, model}]
+    content_hash: Mapped[str] = mapped_column(String(64))
+    prefix_hash: Mapped[str | None] = mapped_column(String(64))
+    turns_imported: Mapped[int] = mapped_column(Integer, default=0)
+    last_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "import_runs.id", ondelete="SET NULL", name="fk_import_conversations_last_run_id"
+        ),
+    )

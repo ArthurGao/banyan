@@ -49,7 +49,8 @@ async def test_meta_on_the_server_edition(migrated_url: str) -> None:
     async with app_client(app, token=API_TOKEN) as http:
         meta = (await http.get("/v1/meta")).json()
     assert meta == {
-        "edition": "server", "memory_editing": False, "web_search": False, "llm_choice": False
+        "edition": "server", "memory_editing": False, "web_search": False, "llm_choice": False,
+        "chat_import_enabled": False,
     }  # fmt: skip
     assert not issubclass(HttpStewardClient, MemoryEditor)  # steward's client neither
 
@@ -71,7 +72,8 @@ async def test_meta_on_the_client_edition(migrated_url: str, tmp_path: Path) -> 
     async with app_client(app, token=API_TOKEN) as http:
         meta = await http.get("/v1/meta", headers={"Host": "localhost"})
         assert meta.json() == {
-            "edition": "client", "memory_editing": True, "web_search": False, "llm_choice": False
+            "edition": "client", "memory_editing": True, "web_search": False, "llm_choice": False,
+            "chat_import_enabled": False,
         }  # fmt: skip
 
 

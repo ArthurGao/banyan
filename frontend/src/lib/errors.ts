@@ -17,3 +17,4 @@ export function toastError(e: unknown): void {
 }
 
 export const isStatus = (e: unknown, status: number): boolean => e instanceof ApiError && e.status === status
+export const isConflict = (e: unknown): boolean => isStatus(e, 409)

@@ -11,6 +11,8 @@ from banyan.models import (
     ExplainMode,
     ExportStatus,
     Feedback,
+    ImportProvider,
+    ImportRunStatus,
     Language,
     Level,
     MessageRole,
@@ -385,6 +387,7 @@ class MetaOut(BaseModel):
     memory_editing: bool = Field(description="Memories can be written and edited by hand")
     web_search: bool = Field(description="A search provider is configured")
     llm_choice: bool = Field(description="The AI that answers can be chosen in Settings")
+    chat_import_enabled: bool = Field(description="Claude / ChatGPT exports can be imported")
 
 
 class CliOptionOut(BaseModel):
@@ -436,3 +439,61 @@ class DocumentPreview(BaseModel):
     )
     nodes: list[PreviewNode]
     warnings: list[PreviewWarning]
+
+
+# --- Chat import (design §15) ---------------------------------------------------------------------
+
+
+class ImportEstimate(BaseModel):
+    tokens: int
+    basis: Literal["chars"] = Field(description="Estimated from the pending text's length")
+
+
+class UnparseableOut(BaseModel):
+    title: str
+    reason: str
+
+
+class ImportStats(BaseModel):
+    total: int = Field(description="Conversations read from the upload")
+    new: int
+    continued: int = Field(description="Have turns past the watermark")
+    edited: int = Field(description="Turns before the watermark changed")
+    unchanged: int
+    unparseable: list[UnparseableOut]
+
+
+class ImportConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    last_message_at: datetime | None
+    state: Literal["new", "continued", "edited", "unchanged"]
+    pending_turns: int = Field(description="Turns not processed yet; 0 = nothing to select")
+    pending_chars: int
+    selected: bool
+
+
+class ImportRunOut(_Out):
+    id: uuid.UUID
+    provider: ImportProvider
+    status: ImportRunStatus
+    finished: bool = Field(description="Done, cancelled or failed: another import may start")
+    created_at: datetime
+    token_budget: int
+    estimate: ImportEstimate
+    stats: ImportStats
+    conversation_ids: list[uuid.UUID] = Field(description="Selected for processing")
+    conversations: list[ImportConversationOut] | None = Field(
+        default=None, description="The upload's conversations; absent in the list of runs"
+    )
+
+
+class ImportSelection(BaseModel):
+    conversation_ids: list[uuid.UUID]
+
+
+class ImportAction(BaseModel):
+    action: Literal["cancel"]
+
+
+ImportRunPatch = ImportSelection | ImportAction

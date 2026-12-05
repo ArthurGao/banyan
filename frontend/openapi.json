@@ -889,6 +889,258 @@
         "title": "Highlight",
         "type": "object"
       },
+      "ImportAction": {
+        "properties": {
+          "action": {
+            "const": "cancel",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ImportAction",
+        "type": "object"
+      },
+      "ImportConversationOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_message_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message At"
+          },
+          "pending_chars": {
+            "title": "Pending Chars",
+            "type": "integer"
+          },
+          "pending_turns": {
+            "description": "Turns not processed yet; 0 = nothing to select",
+            "title": "Pending Turns",
+            "type": "integer"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "new",
+              "continued",
+              "edited",
+              "unchanged"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "last_message_at",
+          "state",
+          "pending_turns",
+          "pending_chars",
+          "selected"
+        ],
+        "title": "ImportConversationOut",
+        "type": "object"
+      },
+      "ImportEstimate": {
+        "properties": {
+          "basis": {
+            "const": "chars",
+            "description": "Estimated from the pending text's length",
+            "title": "Basis",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tokens",
+          "basis"
+        ],
+        "title": "ImportEstimate",
+        "type": "object"
+      },
+      "ImportProvider": {
+        "description": "Where an imported conversation came from (design §15).",
+        "enum": [
+          "claude",
+          "chatgpt"
+        ],
+        "title": "ImportProvider",
+        "type": "string"
+      },
+      "ImportRunOut": {
+        "properties": {
+          "conversation_ids": {
+            "description": "Selected for processing",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Conversation Ids",
+            "type": "array"
+          },
+          "conversations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ImportConversationOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The upload's conversations; absent in the list of runs",
+            "title": "Conversations"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/ImportEstimate"
+          },
+          "finished": {
+            "description": "Done, cancelled or failed: another import may start",
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ImportProvider"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ImportStats"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportRunStatus"
+          },
+          "token_budget": {
+            "title": "Token Budget",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "status",
+          "finished",
+          "created_at",
+          "token_budget",
+          "estimate",
+          "stats",
+          "conversation_ids"
+        ],
+        "title": "ImportRunOut",
+        "type": "object"
+      },
+      "ImportRunStatus": {
+        "description": "A chat import run (design §15). All of them now, so later stages need no CHECK change.",
+        "enum": [
+          "parsed",
+          "segmenting",
+          "grouping",
+          "review",
+          "applying",
+          "done",
+          "cancelled",
+          "paused",
+          "budget_exhausted",
+          "failed"
+        ],
+        "title": "ImportRunStatus",
+        "type": "string"
+      },
+      "ImportSelection": {
+        "properties": {
+          "conversation_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Conversation Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversation_ids"
+        ],
+        "title": "ImportSelection",
+        "type": "object"
+      },
+      "ImportStats": {
+        "properties": {
+          "continued": {
+            "description": "Have turns past the watermark",
+            "title": "Continued",
+            "type": "integer"
+          },
+          "edited": {
+            "description": "Turns before the watermark changed",
+            "title": "Edited",
+            "type": "integer"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Conversations read from the upload",
+            "title": "Total",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "unparseable": {
+            "items": {
+              "$ref": "#/components/schemas/UnparseableOut"
+            },
+            "title": "Unparseable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "new",
+          "continued",
+          "edited",
+          "unchanged",
+          "unparseable"
+        ],
+        "title": "ImportStats",
+        "type": "object"
+      },
       "Language": {
         "enum": [
           "zh",
@@ -1198,6 +1450,11 @@
       },
       "MetaOut": {
         "properties": {
+          "chat_import_enabled": {
+            "description": "Claude / ChatGPT exports can be imported",
+            "title": "Chat Import Enabled",
+            "type": "boolean"
+          },
           "edition": {
             "enum": [
               "server",
@@ -1226,7 +1483,8 @@
           "edition",
           "memory_editing",
           "web_search",
-          "llm_choice"
+          "llm_choice",
+          "chat_import_enabled"
         ],
         "title": "MetaOut",
         "type": "object"
@@ -2398,6 +2656,24 @@
         "title": "TopicUsageOut",
         "type": "object"
       },
+      "UnparseableOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "reason"
+        ],
+        "title": "UnparseableOut",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2916,6 +3192,193 @@
         "summary": "Retry Node",
         "tags": [
           "generation"
+        ]
+      }
+    },
+    "/v1/imports/chats": {
+      "get": {
+        "description": "Newest first, without their conversations.",
+        "operationId": "list_imports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportRunOut"
+                  },
+                  "title": "Response List Imports",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Imports",
+        "tags": [
+          "imports"
+        ]
+      },
+      "post": {
+        "description": "Parse the export, store its conversations once each and create a run (`parsed`) with every\nconversation that has unprocessed turns selected. 413 past the size limits, 422 when the file\nis not an export, 409 `import_active` while another import is unfinished.",
+        "operationId": "upload_export",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The export: the zip from Claude.ai or ChatGPT, or its conversations.json",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Export",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}": {
+      "get": {
+        "operationId": "get_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Import",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "description": "`{conversation_ids}` narrows the selection (only while `parsed`; each id must have\nunprocessed turns, else 422); `{action: cancel}` cancels an unfinished run (409 if finished).",
+        "operationId": "patch_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportSelection"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImportAction"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Import",
+        "tags": [
+          "imports"
         ]
       }
     },

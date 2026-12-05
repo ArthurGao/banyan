@@ -498,6 +498,168 @@ export type Highlight = {
 };
 
 /**
+ * ImportAction
+ */
+export type ImportAction = {
+    /**
+     * Action
+     */
+    action: 'cancel';
+};
+
+/**
+ * ImportConversationOut
+ */
+export type ImportConversationOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Last Message At
+     */
+    last_message_at: string | null;
+    /**
+     * Pending Chars
+     */
+    pending_chars: number;
+    /**
+     * Pending Turns
+     *
+     * Turns not processed yet; 0 = nothing to select
+     */
+    pending_turns: number;
+    /**
+     * Selected
+     */
+    selected: boolean;
+    /**
+     * State
+     */
+    state: 'new' | 'continued' | 'edited' | 'unchanged';
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ImportEstimate
+ */
+export type ImportEstimate = {
+    /**
+     * Basis
+     *
+     * Estimated from the pending text's length
+     */
+    basis: 'chars';
+    /**
+     * Tokens
+     */
+    tokens: number;
+};
+
+/**
+ * ImportProvider
+ *
+ * Where an imported conversation came from (design §15).
+ */
+export type ImportProvider = 'claude' | 'chatgpt';
+
+/**
+ * ImportRunOut
+ */
+export type ImportRunOut = {
+    /**
+     * Conversation Ids
+     *
+     * Selected for processing
+     */
+    conversation_ids: Array<string>;
+    /**
+     * Conversations
+     *
+     * The upload's conversations; absent in the list of runs
+     */
+    conversations?: Array<ImportConversationOut> | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    estimate: ImportEstimate;
+    /**
+     * Finished
+     *
+     * Done, cancelled or failed: another import may start
+     */
+    finished: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    provider: ImportProvider;
+    stats: ImportStats;
+    status: ImportRunStatus;
+    /**
+     * Token Budget
+     */
+    token_budget: number;
+};
+
+/**
+ * ImportRunStatus
+ *
+ * A chat import run (design §15). All of them now, so later stages need no CHECK change.
+ */
+export type ImportRunStatus = 'parsed' | 'segmenting' | 'grouping' | 'review' | 'applying' | 'done' | 'cancelled' | 'paused' | 'budget_exhausted' | 'failed';
+
+/**
+ * ImportSelection
+ */
+export type ImportSelection = {
+    /**
+     * Conversation Ids
+     */
+    conversation_ids: Array<string>;
+};
+
+/**
+ * ImportStats
+ */
+export type ImportStats = {
+    /**
+     * Continued
+     *
+     * Have turns past the watermark
+     */
+    continued: number;
+    /**
+     * Edited
+     *
+     * Turns before the watermark changed
+     */
+    edited: number;
+    /**
+     * New
+     */
+    new: number;
+    /**
+     * Total
+     *
+     * Conversations read from the upload
+     */
+    total: number;
+    /**
+     * Unchanged
+     */
+    unchanged: number;
+    /**
+     * Unparseable
+     */
+    unparseable: Array<UnparseableOut>;
+};
+
+/**
  * Language
  */
 export type Language = 'zh' | 'en' | 'mixed';
@@ -676,6 +838,12 @@ export type MessageStatus = 'streaming' | 'done' | 'aborted' | 'failed';
  * MetaOut
  */
 export type MetaOut = {
+    /**
+     * Chat Import Enabled
+     *
+     * Claude / ChatGPT exports can be imported
+     */
+    chat_import_enabled: boolean;
     /**
      * Edition
      */
@@ -1322,6 +1490,20 @@ export type TopicUsageOut = {
 };
 
 /**
+ * UnparseableOut
+ */
+export type UnparseableOut = {
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * ValidationError
  */
 export type ValidationError = {
@@ -1628,6 +1810,106 @@ export type RetryNodeResponses = {
 };
 
 export type RetryNodeResponse = RetryNodeResponses[keyof RetryNodeResponses];
+
+export type ListImportsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/chats';
+};
+
+export type ListImportsResponses = {
+    /**
+     * Response List Imports
+     *
+     * Successful Response
+     */
+    200: Array<ImportRunOut>;
+};
+
+export type ListImportsResponse = ListImportsResponses[keyof ListImportsResponses];
+
+export type UploadExportData = {
+    /**
+     * The export: the zip from Claude.ai or ChatGPT, or its conversations.json
+     */
+    body: Blob | File;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/chats';
+};
+
+export type UploadExportResponses = {
+    /**
+     * Successful Response
+     */
+    201: ImportRunOut;
+};
+
+export type UploadExportResponse = UploadExportResponses[keyof UploadExportResponses];
+
+export type GetImportData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}';
+};
+
+export type GetImportErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetImportError = GetImportErrors[keyof GetImportErrors];
+
+export type GetImportResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportRunOut;
+};
+
+export type GetImportResponse = GetImportResponses[keyof GetImportResponses];
+
+export type PatchImportData = {
+    /**
+     * Body
+     */
+    body: ImportSelection | ImportAction;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}';
+};
+
+export type PatchImportErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PatchImportError = PatchImportErrors[keyof PatchImportErrors];
+
+export type PatchImportResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportRunOut;
+};
+
+export type PatchImportResponse = PatchImportResponses[keyof PatchImportResponses];
 
 export type ImportDocumentData = {
     body: BodyImportDocument;

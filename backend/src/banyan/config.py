@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # Document import (design §5.6): the largest file, and the most sections it may make nodes of.
     import_max_bytes: int = Field(default=5_242_880, gt=0)
     import_max_nodes: int = Field(default=200, gt=0)
+    # Chat import (design §15): off until its stages are done; the upload itself, and the total of
+    # the `conversations*.json` it holds once decompressed (a zip bomb stops there).
+    chat_import_enabled: bool = False
+    chat_import_max_upload_bytes: int = Field(default=2 * 2**30, gt=0)
+    chat_import_max_bytes: int = Field(default=200 * 2**20, gt=0)
     # Retrieval (design §6.2 step 3, §6.5): items kept and their estimated tokens.
     retrieve_top_k: int = Field(default=8, ge=1, le=50)
     context_budget: int = Field(default=3000, gt=0)

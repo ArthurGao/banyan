@@ -1,6 +1,8 @@
-"""`banyan` command line: serve, worker, migrate, openapi."""
+"""`banyan` command line: serve, worker, migrate, openapi, import-chats."""
 
 import json
+from pathlib import Path
+from typing import Any
 
 import typer
 import uvicorn
@@ -109,6 +111,43 @@ def migrate(revision: str = "head") -> None:
     else:
         command.upgrade(alembic_config(settings.database_url, settings.db_schema), revision)
     typer.echo(f"Migrated {make_url(settings.database_url).render_as_string()} to {revision}")
+
+
+@app.command("import-chats")
+def import_chats(file: Path) -> None:
+    """Read a Claude.ai or ChatGPT export (zip or conversations.json) and create an import run;
+    choose the conversations and start it on Banyan's Import page (design §15)."""
+    import asyncio
+
+    from banyan.errors import BanyanError
+    from banyan.importing.chats import ExportError, ParsedExport, read_export
+    from banyan.services import chat_imports
+    from banyan.storage.db import engine_scope, session_factory
+
+    settings = Settings()
+    if not settings.chat_import_enabled:
+        typer.echo("banyan import-chats: chat import is off (BANYAN_CHAT_IMPORT_ENABLED=false)")
+        raise typer.Exit(2)
+
+    async def main(parsed: ParsedExport) -> tuple[str, dict[str, Any]]:
+        async with engine_scope(settings.database_url, schema=settings.db_schema) as engine:
+            async with session_factory(engine)() as s:
+                run = await chat_imports.create_run(
+                    s, parsed, token_budget=settings.bulk_max_tokens
+                )
+                return str(run.id), run.stats
+
+    try:
+        parsed = read_export(file, max_bytes=settings.chat_import_max_bytes)
+        run_id, stats = asyncio.run(main(parsed))
+    except (ExportError, BanyanError) as e:
+        typer.echo(f"banyan import-chats: {e.code}: {e.detail}")
+        raise typer.Exit(1) from e
+    states = ", ".join(f"{stats[k]} {k}" for k in chat_imports.STATES)
+    typer.echo(f"{parsed.provider}: {stats['total']} conversations - {states}")
+    if stats["unparseable"]:
+        typer.echo(f"{len(stats['unparseable'])} could not be read (listed on the Import page)")
+    typer.echo(f"Open Banyan > Import to choose and start (run {run_id})")
 
 
 @app.command()

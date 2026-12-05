@@ -42,6 +42,25 @@ class Unprocessable(BanyanError):
     code = "unprocessable"
 
 
+class ImportActive(Conflict):
+    """Another chat import is not finished (design §15): runs share the watermarks."""
+
+    code = "import_active"
+
+
+class PayloadTooLarge(BanyanError):
+    status = 413
+    code = "too_large"
+
+
+class UnsupportedExport(Unprocessable):
+    """The upload is not a Claude or ChatGPT export; `code` says why (design §15)."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+
+
 class NotSupported(BanyanError):
     """The knowledge backend cannot do this (e.g. steward takes no hand-written memories)."""
 

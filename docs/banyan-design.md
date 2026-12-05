@@ -46,7 +46,6 @@
 - 多用户、团队、计费
 - 自己实现 RAG 或记忆引擎（由 llm-steward 及其引擎 lite-rag、lite-mem 负责）
 - 离线使用
-- 导入 Claude / ChatGPT 历史对话（v2）
 - Banyan 自己的 MCP server（共享记忆依赖 steward 的 MCP，见 §8.6）
 - Claude Agent SDK 模式（v2 可选，见 §13）
 
@@ -169,7 +168,7 @@ messages
   branch_id, role (user|assistant)
   status (streaming|done|aborted|failed)   -- user 消息恒为 done；见 §9 提交点与中断语义
   content_md
-  source (kb|llm|web|mixed|imported|null)  -- user 消息为 null；imported = 导入文档的原文讲解（§5.6，迁移 0013）
+  source (kb|llm|web|mixed|imported|null)  -- user 消息为 null；imported = 导入文档的原文讲解（§5.6，迁移 0013），或导入的历史对话里的回答（§15，I2）
   path jsonb          -- 走过的 pipeline 步骤与判定结果（§6.4）
   provenance text     -- role:provider:model，多个用逗号分隔
   citations jsonb     -- [{kind: kb, entry_id, item_id, retrieval_id}, {kind: web, url, title, fetched_at}]
@@ -200,6 +199,24 @@ jobs
 
 exports
   topic_id, notes_versions jsonb, status (pending|done|failed), error, html (text, nullable), created_at
+
+import_conversations                  -- 导入的历史对话，每个外部对话一行，跨多次导入保留（§15；I1，迁移 0014）
+  provider (claude|chatgpt), external_id   -- 唯一 (provider, external_id)
+  title, started_at, last_message_at, turns jsonb（统一格式的全部轮次，覆盖式更新）
+  content_hash, prefix_hash (nullable), turns_imported int  -- 水位：已处理到第几轮；prefix_hash = 水位前轮次的哈希
+  last_run_id (nullable)
+
+import_runs                           -- 一次上传 = 一个 run（§15；I1）
+  provider, status (parsed|segmenting|grouping|review|applying|done|cancelled|paused|budget_exhausted|failed)
+  active (true|null)                  -- 未结束时为 true，唯一索引保证同时只有一个未结束的 run；
+                                      -- 由 status 推出（模型 @validates），CHECK 约束保证两者一致
+  conversation_ids uuid[]             -- 选中要处理的
+  items jsonb                         -- 上传时每段对话的分类：[{id, state, pending_turns, pending_chars}]，读时不再加载 turns
+  token_budget int, estimate jsonb, stats jsonb
+
+-- I2 / I3 再加：import_segments、import_drafts、import_draft_nodes、import_cards；nodes.origin `import`、
+-- branches.kind `imported` + import_segment_id、usage_log.import_run_id、jobs.kind import_segment|import_group|import_apply
+-- （字段见 docs/superpowers/specs/2026-12-03-chat-import-design.md §5.2）
 ```
 
 一致性规则：
@@ -401,6 +418,8 @@ AskRequest:
 | `branch.compress` | 压缩支线早期历史 | 便宜 |
 | `notes.update` | 更新节点笔记（结构化） | 中 |
 | `kb.draft_entry` | 把问答整理为知识条目 | 便宜 |
+| `import.segment` | 导入的历史对话按话题切段并提取知识卡片（§15，I2） | 便宜 |
+| `import.group` | 把段归入已有或提议的主题与节点（§15，I2）；client 版属 `STRONG_ROLES` | 强 |
 
 配置（`BANYAN_ROLES_FILE` 指向的 YAML，模板 `backend/roles.example.yaml`；B1 实现）。`kind` 目前支持 `anthropic`、`openai`、
 `openai_compatible`（DeepSeek、Kimi、Ollama、llm-gateway 都走它，只差 `base_url`）；需要时再加 `google`。`models` 是能力表（§7.2）：
@@ -528,6 +547,7 @@ provider 由配置决定（`BANYAN_SEARCH_PROVIDER`；**默认 Tavily**，owner 
 | 节点问答、讲解 | KB entry。tags：`app:banyan`、`topic:<topic_id>`、`node:<node_id>`、`source:<kb\|llm\|web\|mixed>`、`author:ai`、`origin_message:<message_id>`；web 来源另加 `url:<url>`（每个 URL 一个 tag）、`fetched_at:<ISO date>`、`valid_to:<ISO date>`。`content` 正文末尾附一行 Markdown 来源列表，供人阅读与 MCP 消费者（§8.6） |
 | web 来源的有效期 | **v1 由 Banyan 自己过滤**。检索返回的 item 不带 tags（B0 spike），所以过滤靠 Banyan 自己的记录：`messages.valid_to` 已过的答案，其 `proposed_entry_ids` 在检索（含 `kb_search`）中被剔除，不计入 judge，并按条目入队 `kb_deprecate`（键 `kb_deprecate:expired:<entry_id>`）。tags 仍照写，供 MCP 读者与将来。steward 的 `EntryOut` 已有 `valid_to`，检索也按有效期窗口过滤（2026-11-12 核对），只缺 `EntryCreate` 能写入它；有了以后 Banyan 的过滤可删（§13） |
 | 支线对话 | episode（`POST /v1/episodes`，**只带 `user_id=BANYAN_USER_ID`**、`mode=sync`）；学习状态信号（§5.5）作为最后一条 `role=system` 消息附在 `messages` 里，因为 `EpisodeCreate` 没有 context 字段。不带 `agent_id` / `session_id`（B5 核对 steward 代码后修正）：steward 按字段精确匹配记忆的可见范围，带了 `session_id=<branch_id>` 的记忆只有指明同一 session 的检索才看得到，偏好就到不了别的主题；只按用户存，Banyan 的检索（只带 user）与其他工具经 MCP 都能用。`sync`：在请求里抽取，不等 steward 的缓冲（1,024 token 或空闲 30 分钟） |
+| 导入对话的知识卡片（§15，I3） | owner 接受后作为 KB entry 提交，`risk_level=low`；tags：`app:banyan`、`topic:<id>`、`node:<id>`、`source:imported`、`import:<claude\|chatgpt>`、`origin_conversation:<provider>:<external_id>`、`author:ai`；幂等键 `kb_propose:import_card:<card_id>` |
 | 学习者记忆 | memory（steward 的记忆引擎抽取，**默认直接生效**，见 §8.5） |
 | 反馈 | `POST /v1/retrieve/{retrieval_id}/feedback {item_id, helpful, note}`；条目失效用 `POST /v1/kb/entries/{id}/deprecate` |
 | 用户 | 常量 `BANYAN_USER_ID` |
@@ -642,6 +662,10 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | GET | `/usage` | 每个主题：已提交答案数、KB 答案数、命中率、各 role token、估算节省（KB 答案数 × 本主题强模型答案平均 token）；`?topic_id=` 只看一个 |
 | POST | `/imports/document/preview` | 导入文档预览（multipart：`file`、`language?`）：标题、goal、语言、节点树（标题、层级、字数、有无正文）、警告；不写库（§5.6，2026-12-05） |
 | POST | `/imports/document` | 导入文档（multipart：`file`、`language?`、`title?`、`project_id?`），一个事务建主题、节点与 `imported` 讲解；返回同 `GET /topics/{id}`；不支持的格式、没有标题、超过 `BANYAN_IMPORT_MAX_BYTES` / `BANYAN_IMPORT_MAX_NODES`、不存在的 project 均 422 |
+| POST | `/imports/chats` | 导入历史对话（§15，I1）：请求体就是文件（`application/zip` 或 `application/json`，不是 multipart），解析、存 `import_conversations`、建 `import_run(parsed)`；返回统计、估算与对话列表。超过 `BANYAN_CHAT_IMPORT_MAX_UPLOAD_BYTES` 413；不是导出 422 `unsupported_export`；已有未结束的 run 409 `import_active` |
+| GET | `/imports/chats` | 历次导入（新的在前） |
+| GET | `/imports/chats/{run_id}` | 状态、估算、统计、对话列表 |
+| PATCH | `/imports/chats/{run_id}` | I1：`{conversation_ids}`（仅 parsed）、`{action: cancel}`；I2 加 `start|pause|resume`、`add_budget`。I2 / I3 的审阅、建树、卡片接口见 §15。`BANYAN_CHAT_IMPORT_ENABLED=false` 时 `/imports/chats*` 全部 404 |
 | GET | `/health` | 分层健康检查（见下） |
 
 `/health` 返回 `{status: ok|degraded|down, checks: {db, steward, search, roles: {<role>: ok|unreachable}, aicli}}}`。`aicli`（A4）是
@@ -723,6 +747,7 @@ error     {code, message}
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
 - 消息：来源徽章（KB / 模型 / 联网 / 混合 / 导入 · 文件名）、引用列表、反馈按钮（导入的讲解没有反馈按钮）；流式输出时状态行显示当前步骤。
 - 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。有 project 时最后一步可选所属 project。
+- 导入历史对话（§15）：顶栏菜单“导入对话”（`chat_import_enabled` 时才有）。I1：选 zip / json 上传 → 来源与新增 / 有新轮次 / 有改动 / 未变的统计、token 估算、可勾选的对话列表、无法解析的列表；取消导入。I2 加审阅分组，I3 加知识卡片。
 - 导入文档（2026-12-05）：主题列表“新建主题”旁与 project 菜单里的“导入文档”，对话框内选文件 → 预览树与警告（双语时选语言）→ 导入后跳到第一个节点。
 - 主题列表（2026-12-03）：有 project 时按 project 分组（按创建时间），不在任何 project 里的主题排在最后的“未分组”；没有 project 时仍是一个平铺列表。每组的菜单：在此新建主题、重命名、删除（确认框说明主题保留）。主题设置页可改所属 project。
 - 全部生成进度：主题页顶部进度条（已完成 / 总数、已用 token / 预算），暂停、继续、取消、追加预算；大纲树中节点显示“生成中 / 失败（可重试）”。
@@ -1174,9 +1199,34 @@ owner 2026-12-05：把一份 HTML / Markdown（例如 claude.ai artifact 另存�
 - Codex：一条 P2，确认——Markdown 里的图片原样存下，打开节点时浏览器会去请求外链（与设计"图片不导入、留占位"不符）。修复：代码块与行内代码之外的 `![alt](…)`、`![alt][ref]` 换成 `[image: alt]` / `[图片：alt]` 并计入警告，先红后绿。它顺带提到的 Markdown 里的原始 `<img>`：前端 react-markdown 不开 rehype-raw、导出用 `html=False`，原始 HTML 不渲染，不另处理。
 - 提交后的安全审查（2026-12-05），四条：(1) HTML 正文里字面写着的 `![x](url)` 会被当成图片——HTML 也过一遍 `replace_images`；(2) 正则认图片和 CommonMark 不完全一致（如 `![a [b]](url)`）——根上的修法放在前端渲染器：`img` 一律显示成 `[alt]`、不加载（学习指南本来就不放图片），对模型回答也一样；(3) 行内代码的正则在一行里回溯，1.3 MB 用了 69 秒——改成按反引号串长度建索引的线性扫描；(4) 导入正文不包标签进提示词：这是 owner 选的信任级别 A，按设计不改。前三条先红后绿。
 
+### I1–I3 — 导入 Claude / ChatGPT 历史对话（2026-12-04）
+
+owner 2026-12-03 / 04：把 Claude.ai 与 ChatGPT 里平铺的旧对话按树组织起来，同时提取知识进 KB（§15）。设计：`docs/superpowers/specs/2026-12-03-chat-import-design.md`；
+计划：`docs/superpowers/plans/2026-12-04-import-i0-i1.md`。在分支 `feat/chat-import` 上做。
+
+**I1 解析与去重**
+- [x] `banyan/importing/chats/`：Claude 与 ChatGPT 两种导出（ChatGPT 从 `current_node` 回到根；跳过 system / tool / 隐藏消息；附件与图片留占位），只读 zip 里的 `conversations*.json`，解压后大小限制，坏对话列为无法解析
+- [x] `import_conversations`、`import_runs`（迁移 0014，两种方言；同时一个未结束的 run 由唯一索引保证）
+- [x] `/imports/chats` 上传、查看、缩小选择、取消；按水位分新增 / 有新轮次 / 有改动 / 未变；token 估算
+- [x] CLI `banyan import-chats <file>`
+- [x] 前端导入页（上传与选择），菜单入口由 `chat_import_enabled` 控制
+- [x] 验收：两份合成导出（含 ChatGPT 分叉树、Claude 附件）解析正确；同一文件上传两次第二次全部未变；追加轮次只多出新轮次；zip bomb 与缺字段的对话被拒或列为无法解析；两种方言全套、前端全套、e2e 三个视口
+- [ ] 验收：owner 的真实导出跑一次解析（只看统计，不提交数据）——等 owner 提供导出文件
+
+I1 收尾（2026-12-05）：后端 PG / SQLite 各 815 通过，ruff / format / mypy / lint-imports（8 条契约）干净，PG 迁移 0013↔head 往返且 `alembic check` 无漂移；前端 typecheck、lint（0 错误）、183 个测试、build；e2e 21 个通过（三个视口）。
+- simplify（四路审查）：`active` 只由 `status` 推出（`FINISHED_IMPORT` 成为唯一来源，接口多了 `finished`）；上传时把每段对话的分类存进 `import_runs.items`，查看和缩小选择不再读 `turns`；重新上传时内容哈希没变就不重写 `turns`；解析逐个文件进行，上传按约 4 MB 批量落盘；CLI 合并错误处理；前端错误文案并入 `failure.*`、用 `Input` 组件、`IMPORT_STATES` 放进 `lib/enums`、两个上传 helper 合成 `requestUpload`、`Row` 用 memo；遇到 409 刷新列表直接打开那个未结束的 run（不再用正则解析错误文本）。没采纳：按文件名选 Content-Type（OpenAPI 契约写的就是 zip/json，成本很小）；列表接口瘦身（I1 列表很短）；常量表达式上的部分唯一索引（两种方言和 `alembic check` 有风险，改用推导加 CHECK 约束）。
+- Codex：(1) High，绕过 ORM 可以写入 `status=parsed, active=NULL`，唯一索引就漏掉了它 → 加 CHECK `ck_import_runs_active_matches_status`，先写原始 SQL 测试看到失败再修；(2) Claude 导出里形状不对的字段（如 `attachments: 7`）让整个文件失败 → 只把这段对话列为无法解析，先红后绿；(3) zip 只认 `conversations(-数字).json` → 按文件名认 `conversations*.json`，与清单一致，先红后绿；(4) 409 测试没证明打开的是那个 run → run-9 给了不同的统计，断言它的摘要。其中"URL 必须带上 run id"一点没采纳：页面会直接打开列表里未结束的那个 run，地址栏带不带 id 不改变行为。
+
+**I2 切段、归组、审阅、建树**
+- [ ] 两个 role 与 prompts、`import_segment` / `import_group` / `import_apply` 任务、估算与预算、审阅页、apply
+- [ ] 验收（FakeLLM）：切段覆盖校验与失败降级；归组的编号映射与未知编号；第二批看得到第一批的草稿；预算耗尽停住、追加后继续；apply 一个事务建出主题 / 节点 / 支线 / 消息且 provenance、`source=imported` 正确；重复 apply 不重复建；放置到已删节点回到未归类；e2e 上传 → 审阅 → 建树 → 大纲里看到支线（三个视口）；`-m llm` 用 owner 的一小份真实导出看分组是否合理
+
+**I3 知识卡片**
+- [ ] 卡片审核页、批量决定、`kb_propose` 路径与 tags、删除主题时的条目处理
+- [ ] 验收（FakeSteward）：未审核卡片不产生任何 steward 写入；批量接受 N 张入队 N 个任务且键稳定；被 steward 判 high 的卡片显示审核中；`-m steward_live` 接受一张卡片后可被检索到
+
 ### 之后（v2 候选）
 
-- 导入 Claude / ChatGPT 导出的历史对话
 - Claude Agent SDK 模式（`answer.compose` 的可选后端）
 - Markdown / Obsidian 导出
 - 迁移 Oracle Cloud Always Free（API key 模式）
@@ -1227,3 +1277,24 @@ owner 2026-12-05：把一份 HTML / Markdown（例如 claude.ai artifact 另存�
   Antigravity 条款禁止这种用法、可能停用其使用权；
   DeepSeek 暂不做；macOS、Windows、Linux 三平台。记忆只做手动与置顶。两种形态不混搭。
 - 规则 1 已改写（C2）：知识只经 `StewardClient` Protocol——server 版是 steward，client 版是本地 Markdown（§8 开头）。
+
+## 15. 导入 Claude / ChatGPT 历史对话（2026-12-04）
+
+owner 在 Claude.ai 和 ChatGPT 里有大量历史对话，两边侧边栏都是按时间排的平铺列表。导入把它们**按树组织起来**：同一主题的对话归进同一棵树，
+对话按话题切段，每段作为一条 `imported` 支线挂在最相关的节点下；同时从对话里提取知识卡片，owner 审核后进 KB（owner 2026-12-03 选 A + C）。
+完整设计（流程、表、roles、任务、API、风险、决策记录）：`docs/superpowers/specs/2026-12-03-chat-import-design.md`；阶段与验收见 §12 I1–I3。
+
+与 §5.6“导入文档”是两个功能：导入文档把一份 HTML / Markdown 建成一个主题，不调模型；导入历史对话处理整个账号的导出，调模型切段与归组。
+两者共用 `messages.source=imported`（迁移 0013）与 `SourceKind` 的 `imported`；代码与配置分开命名：解析器 `banyan/importing/chats/`，
+服务 `services/chat_imports.py`，接口 `/imports/chats*`，配置 `BANYAN_CHAT_IMPORT_*`（2026-12-05 实现时为避开导入文档已用的名字而定）。
+
+- **导出是手动的**（owner）：两边没有面向个人账号的 API；owner 导出 zip 后上传（导入页，或 CLI `banyan import-chats <file>`），格式自动识别。
+- **按话题切段**（owner），一段对话可以落在不同节点甚至不同主题，保留“来自同一原对话”的链接。
+- **先审后建**：Banyan 给出分组建议（主题、大纲、每段挂在哪），owner 在审阅页调整、确认后才建树；新导入优先归入已有的树。
+- **知识先审核再生效、按主题批量接受**（owner）：卡片暂存在 Banyan 的 `import_cards`（方案 A：steward 候选 7 天过期、没有批量接受、`review_policy` 按 collection），接受后走现有 `kb_propose`。
+- **归组读摘要，不用向量**：强模型读每段的标题与一句摘要（规则 1 禁止 Banyan 写向量）；切段与提取卡片合并成一次便宜模型调用；增量导入与首批导入同一算法。
+- **去重与水位**：`(provider, external_id)` 唯一；再次上传时没变的跳过，接着聊过的只处理水位之后的轮次，改过旧消息的提示“原对话有改动”。
+- **先估算再花钱**：预算、暂停、取消与“全部生成”（§5.1.1）同一套；同时只有一个未结束的导入 run。
+- **来源**：导入的 assistant 消息 `source=imported`、provenance `import:<provider>:<model|unknown>`、无引用；UI 徽章写“导入 · ChatGPT / Claude”。
+- **两种方言**：新表与迁移在 PostgreSQL 与 SQLite 上都能升降；client 版 `import.group` 用强模型、`import.segment` 用弱模型。
+- 非目标：自动拉取对话；把导入的轮次交给 steward 当 episode；图片与附件（只留占位）；Claude Projects / GPTs 的结构；导入后自动生成讲解（导入的主题 `explain_mode=manual`）。

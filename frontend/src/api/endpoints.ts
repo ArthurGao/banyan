@@ -13,6 +13,9 @@ import type {
   ExportOut,
   FeedbackIn,
   HealthOut,
+  ImportRunOut,
+  ImportSelection,
+  ImportAction,
   MemoryOut,
   MemoryPageOut,
   LlmChoiceIn,
@@ -38,7 +41,7 @@ import type {
   TopicSummary,
   TopicUsageOut,
 } from '@/api/generated'
-import { ApiError, request, requestForm, requestText } from '@/api/http'
+import { ApiError, request, requestText, requestUpload } from '@/api/http'
 import { postStream, type StreamEvent } from '@/api/sse'
 
 type OnEvent = (e: StreamEvent) => void
@@ -131,6 +134,14 @@ export const api = {
 
   usage: () => request<TopicUsageOut[]>('GET', '/v1/usage'),
 
+  /** Chat import (design §15): the export is the body; a zip by its name, anything else as JSON. */
+  uploadChats: (file: File) =>
+    requestUpload<ImportRunOut>('POST', '/v1/imports/chats', file, /\.zip$/i.test(file.name) ? 'application/zip' : 'application/json'),
+  chatImports: () => request<ImportRunOut[]>('GET', '/v1/imports/chats'),
+  chatImport: (id: string) => request<ImportRunOut>('GET', `/v1/imports/chats/${id}`),
+  changeChatImport: (id: string, body: ImportSelection | ImportAction) =>
+    request<ImportRunOut>('PATCH', `/v1/imports/chats/${id}`, body),
+
   previewDocument: (file: File, language: DocLanguage | null) =>
     postForm<DocumentPreview>('/v1/imports/document/preview', { file, language }),
   importDocument: (file: File, fields: { language: DocLanguage | null; title: string | null; projectId: string | null }) =>
@@ -143,5 +154,5 @@ export type DocLanguage = DocumentPreview['language']
 function postForm<T>(path: string, fields: Record<string, File | string | null>): Promise<T> {
   const form = new FormData()
   for (const [k, v] of Object.entries(fields)) if (v !== null) form.append(k, v)
-  return requestForm<T>(path, form)
+  return requestUpload<T>('POST', path, form)
 }

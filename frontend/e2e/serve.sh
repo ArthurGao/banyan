@@ -16,6 +16,7 @@ export BANYAN_DB_SCHEMA=banyan_e2e
 export BANYAN_API_TOKEN=e2e-token-not-a-secret-0123
 export BANYAN_FRONTEND_DIST="$here/dist"
 export BANYAN_FAKE_DELAY_S=0.01
+export BANYAN_CHAT_IMPORT_ENABLED=true
 uv run python - <<'PY'
 import asyncio
 from sqlalchemy import text

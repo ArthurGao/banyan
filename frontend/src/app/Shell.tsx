@@ -30,7 +30,9 @@ function Menu() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { choice, cycle } = useTheme()
-  const aiChoice = useMeta().data?.llm_choice === true // the client edition only
+  const meta = useMeta().data
+  const aiChoice = meta?.llm_choice === true // the client edition only
+  const chatImport = meta?.chat_import_enabled === true // design §15, off until its stages are done
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -42,6 +44,7 @@ function Menu() {
         <DropdownMenuItem onSelect={() => void navigate('/')}>{t('app.topics')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate('/memory')}>{t('app.memory')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate('/usage')}>{t('app.usage')}</DropdownMenuItem>
+        {chatImport && <DropdownMenuItem onSelect={() => void navigate('/import')}>{t('chatImport.menu')}</DropdownMenuItem>}
         {aiChoice && <DropdownMenuItem onSelect={() => void navigate('/settings/ai')}>{t('aiSettings.menu')}</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void setLanguage(currentLanguage() === 'en' ? 'zh' : 'en')}>{t('app.language')}</DropdownMenuItem>

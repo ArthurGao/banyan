@@ -1,0 +1,132 @@
+[
+ {
+  "id": "e2e-threads",
+  "title": "Thread pools",
+  "create_time": 1740823200.0,
+  "update_time": 1740823202.0,
+  "mapping": {
+   "root": {
+    "id": "root",
+    "parent": null,
+    "children": [
+     "e2e-threads-m0"
+    ],
+    "message": null
+   },
+   "e2e-threads-m0": {
+    "id": "e2e-threads-m0",
+    "parent": "root",
+    "children": [
+     "e2e-threads-m1"
+    ],
+    "message": {
+     "id": "e2e-threads-m0",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1740823200.0,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "What is a thread pool?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {},
+     "recipient": "all"
+    }
+   },
+   "e2e-threads-m1": {
+    "id": "e2e-threads-m1",
+    "parent": "e2e-threads-m0",
+    "children": [],
+    "message": {
+     "id": "e2e-threads-m1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1740823201.0,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "A set of worker threads reused for many tasks."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {},
+     "recipient": "all"
+    }
+   }
+  },
+  "current_node": "e2e-threads-m1"
+ },
+ {
+  "id": "e2e-borrow",
+  "title": "Borrow checker",
+  "create_time": 1743501600.0,
+  "update_time": 1743501602.0,
+  "mapping": {
+   "root": {
+    "id": "root",
+    "parent": null,
+    "children": [
+     "e2e-borrow-m0"
+    ],
+    "message": null
+   },
+   "e2e-borrow-m0": {
+    "id": "e2e-borrow-m0",
+    "parent": "root",
+    "children": [
+     "e2e-borrow-m1"
+    ],
+    "message": {
+     "id": "e2e-borrow-m0",
+     "author": {
+      "role": "user",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1743501600.0,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Why does the borrow checker complain here?"
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {},
+     "recipient": "all"
+    }
+   },
+   "e2e-borrow-m1": {
+    "id": "e2e-borrow-m1",
+    "parent": "e2e-borrow-m0",
+    "children": [],
+    "message": {
+     "id": "e2e-borrow-m1",
+     "author": {
+      "role": "assistant",
+      "name": null,
+      "metadata": {}
+     },
+     "create_time": 1743501601.0,
+     "content": {
+      "content_type": "text",
+      "parts": [
+       "Two mutable borrows overlap."
+      ]
+     },
+     "status": "finished_successfully",
+     "metadata": {},
+     "recipient": "all"
+    }
+   }
+  },
+  "current_node": "e2e-borrow-m1"
+ }
+]

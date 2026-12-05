@@ -26,9 +26,10 @@ export function mockApi(routes: Record<string, Handler>) {
   return calls
 }
 
-/** A JSON body parsed; a form as an object (a file by its name). */
+/** A JSON body parsed; a form as an object (a file by its name); a file sent as the body by its name. */
 function bodyOf(body: BodyInit | null | undefined): unknown {
   if (typeof body === 'string') return JSON.parse(body) as unknown
+  if (body instanceof File) return body.name
   if (body instanceof FormData) return Object.fromEntries([...body.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]))
   return undefined
 }

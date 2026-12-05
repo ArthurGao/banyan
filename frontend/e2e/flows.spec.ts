@@ -249,3 +249,25 @@ test('a document is imported as a topic: its headings the outline, its text the 
   await noHorizontalScroll(page)
   await page.screenshot({ path: `test-results/import-outline-${info.project.name}.png`, fullPage: true })
 })
+
+test('chats are imported from an export: counted, narrowed, kept across a reload, then cancelled', async ({ page }, info) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('menuitem', { name: 'Import chats' }).click()
+  await page.getByLabel('Export file (zip or conversations.json)').setInputFiles(new URL('./fixtures/chatgpt-conversations.json', import.meta.url).pathname)
+  await expect(page.getByText('2 new', { exact: true })).toBeVisible()
+  await expect(page.getByText('Export from ChatGPT · 2 conversations')).toBeVisible()
+  await noHorizontalScroll(page)
+  await page.screenshot({ path: info.outputPath('chat-import.png') })
+
+  await page.getByRole('checkbox', { name: 'Thread pools' }).click()
+  await page.getByRole('button', { name: 'Save selection' }).click()
+  await expect(page.getByRole('button', { name: 'Save selection' })).toBeDisabled()
+  await page.reload()
+  await expect(page.getByRole('checkbox', { name: 'Borrow checker' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Thread pools' })).not.toBeChecked()
+
+  await page.getByRole('button', { name: 'Cancel import' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel import' }).click()
+  await expect(page.getByLabel('Export file (zip or conversations.json)')).toBeVisible()
+})

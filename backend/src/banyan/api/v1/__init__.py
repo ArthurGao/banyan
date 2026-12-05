@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from banyan.api.deps import require_token
 from banyan.api.v1 import (
     branches,
+    chat_imports,
     exports,
     imports,
     memory,
@@ -25,6 +26,7 @@ router.include_router(branches.router)
 router.include_router(runs.router)
 router.include_router(exports.router)
 router.include_router(imports.router)
+router.include_router(chat_imports.router)
 router.include_router(messages.router)
 router.include_router(memory.router)
 router.include_router(meta.router)

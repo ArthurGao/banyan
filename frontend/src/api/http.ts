@@ -88,9 +88,13 @@ export async function request<T>(method: string, path: string, body?: unknown, {
   return (await response.json()) as T
 }
 
-/** POST a multipart form (a file upload); the browser sets the content type and boundary. */
-export async function requestForm<T>(path: string, form: FormData): Promise<T> {
-  const response = await fetch(url(path), { method: 'POST', headers: headers(false), body: form })
+/** Send a file: a multipart form (the browser sets its type and boundary), or the file itself as
+ * the body with `contentType` (a chat export, design §15), streamed so a large zip is never read
+ * into the page. */
+export async function requestUpload<T>(method: string, path: string, body: FormData | Blob, contentType?: string): Promise<T> {
+  const h = headers(false)
+  if (contentType) h.set('Content-Type', contentType)
+  const response = await fetch(url(path), { method, headers: h, body })
   if (!response.ok) throw await problem(response)
   return (await response.json()) as T
 }
