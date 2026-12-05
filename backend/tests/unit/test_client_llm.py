@@ -101,7 +101,10 @@ def test_the_strong_model_writes_and_answers_the_cheap_one_does_the_rest(
     for role in Role:
         expected = pair.strong if role in llm.STRONG_ROLES else pair.cheap
         assert roles.roles[role] == f"aicli/{expected}", role
-    assert {Role.OUTLINE_GENERATE, Role.NODE_EXPLAIN, Role.ANSWER_COMPOSE} == llm.STRONG_ROLES
+    assert {
+        Role.OUTLINE_GENERATE, Role.NODE_EXPLAIN, Role.ANSWER_COMPOSE, Role.IMPORT_GROUP
+    } == llm.STRONG_ROLES  # fmt: skip
+    assert roles.roles[Role.IMPORT_SEGMENT] == f"aicli/{pair.cheap}"
     assert roles.providers["aicli"].base_url_env == "BANYAN_AICLI_BASE_URL"
 
 

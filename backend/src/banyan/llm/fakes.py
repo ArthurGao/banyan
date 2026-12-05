@@ -9,6 +9,7 @@ tool; the next entry answers once the tool has returned). When a role's queue is
 
 import asyncio
 import json
+import re
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -68,10 +69,16 @@ class FakeLLM:
     def script(self, role: Role, *entries: Script) -> None:
         self._queues[role].extend(entries)
 
-    def client(self, *, timeout_s: float = 5.0, timeout_scale: float = 1.0) -> RoleClient:
+    def client(
+        self, *, timeout_s: float = 5.0, timeout_scale: float = 1.0, context_tokens: int = 200_000
+    ) -> RoleClient:
         models = {
             role: RoleModel(
-                "fake", f"fake-{role.value}", self._model(role), timeout_scale=timeout_scale
+                "fake",
+                f"fake-{role.value}",
+                self._model(role),
+                timeout_scale=timeout_scale,
+                context=context_tokens,
             )
             for role in self.roles
         }
@@ -211,6 +218,21 @@ def demo_answers(role: Role, prompt: str) -> str:
         )  # fmt: skip
     if role == Role.BRANCH_COMPRESS:
         return json.dumps({"summary": "Fake summary of the earlier turns (BANYAN_FAKES=1)."})
+    if role == Role.IMPORT_SEGMENT:
+        # One segment over every turn the prompt labels, with one card.
+        n = len(set(re.findall(r'id="T(\d+)"', prompt))) or 1
+        return json.dumps({"segments": [{
+            "turns": [1, n], "title": "Fake segment", "summary": "Cut by the fake model.",
+            "learning": True, "cards": [{"title": "Fake card", "content_md": "A fake fact."}],
+        }]})  # fmt: skip
+    if role == Role.IMPORT_GROUP:
+        # Everything under one new node of one new topic.
+        labels = sorted(set(re.findall(r'id="(G\d+)"', prompt)), key=lambda g: int(g[1:]))
+        return json.dumps({
+            "new_topics": [{"ref": "t", "title": "Imported chats", "goal": "", "language": "en"}],
+            "new_nodes": [{"ref": "n", "title": "Fake group", "topic": "t"}],
+            "placements": [{"segment": g, "target": "n"} for g in labels],
+        })  # fmt: skip
     return (
         "**Fake answer** (BANYAN_FAKES=1). This text streams in small chunks so the client can "
         f"show progress.\n\nYou asked: {prompt[-200:]}"

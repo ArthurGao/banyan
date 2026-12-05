@@ -35,7 +35,10 @@ async def run(ctx: WorkerContext, stop: asyncio.Event, activity: Activity | None
     queue = queue_for(ctx)
     registry = handlers(ctx)
     log.info("worker %s handles %s", queue.worker_id, sorted(registry))
-    caps = {JobKind.NODE_EXPLAIN.value: ctx.settings.bulk_concurrency}
+    caps = {
+        JobKind.NODE_EXPLAIN.value: ctx.settings.bulk_concurrency,
+        JobKind.IMPORT_SEGMENT.value: ctx.settings.chat_import_concurrency,
+    }
     sweeper = asyncio.create_task(_sweep_forever(ctx, stop, activity))
     try:
         await run_worker(

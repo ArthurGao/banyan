@@ -28,5 +28,8 @@ roles:
   kb.draft_entry: deepseek/<cheap-model>  # required from B3
   node.classify: deepseek/<cheap-model>  # required from B6
   branch.compress: deepseek/<cheap-model>  # required from B6
+  # Required when BANYAN_CHAT_IMPORT_ENABLED=true (chat import, design §15):
+  import.segment: deepseek/<cheap-model>  # long transcripts: a cheap model or Ollama
+  import.group: anthropic/<strong-model>
   # Optional in B1 (the step records "skipped" without it), required later:
   judge.freshness: ollama/qwen3:8b

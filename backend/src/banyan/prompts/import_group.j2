@@ -1,0 +1,27 @@
+{% block instructions %}
+You organise segments of a learner's old AI chats into learning topics. Each segment has a label
+G1 … and a title and summary. The learner's forest is listed below: existing topics T…, their
+nodes N…, and topics already proposed in this import D… with their nodes E… ("under X" names a
+node's parent).
+
+For every segment choose one place:
+- an existing node (`N…`) or a proposed node (`E…`) whose subject it belongs to — prefer these;
+- a new node: add it to `new_nodes` with a `ref` of your own (for example "new-node-1"), a `title`
+  and a one-line `summary`, and either a `parent` (an N…, E… or another new node's ref) or, at the
+  top level, a `topic` (a T…, a D…, or a new topic's ref);
+- a new topic, when no topic fits: add it to `new_topics` with a `ref`, a `title`, a one-line
+  `goal` and its `language` (zh, en or mixed), and give it at least one new node;
+- `skip` only for a segment with nothing worth keeping in a learning tree.
+
+Put related segments together; reuse a node for several segments rather than one node each. A new
+topic holds at most three levels of nodes. Answer with `placements` (one per segment: `segment`
+and `target`), `new_topics` and `new_nodes`. Never invent labels that are not listed or created by
+you. {{ sources_rule }}
+{% endblock %}
+{% block prompt %}
+Forest:
+{{ forest if forest else "(empty: no topics yet)" }}
+
+Segments:
+{{ segments }}
+{% endblock %}

@@ -32,6 +32,20 @@ STATES: tuple[ConversationState, ...] = get_args(ConversationState)
 IMPORT_CHARS_PER_TOKEN = 3.5
 PROMPT_OVERHEAD = 1.15
 OUTPUT_PER_CONVERSATION = 1500
+# Grouping (spec §5.4, by batch): what a batch writes, the forest it reads (an allowance: the
+# learner's outlines are not read for the estimate), one segment's line, and the segments a
+# conversation is assumed to give until it is segmented.
+OUTPUT_PER_BATCH = 2000
+FOREST_CHARS = 8000
+SEGMENT_LINE_CHARS = 300
+SEGMENTS_PER_CONVERSATION = 3
+
+
+def estimate_tokens(chars: int, output: int) -> int:
+    """Tokens a call reading `chars` characters and writing about `output` tokens is counted at."""
+    return math.ceil(chars / IMPORT_CHARS_PER_TOKEN * PROMPT_OVERHEAD) + output
+
+
 _IN_CHUNK = 500  # ids per IN (...): well under SQLite's bound-parameter limit
 _UNDATED = datetime.min.replace(tzinfo=UTC)  # sorts last, latest first
 
@@ -68,11 +82,21 @@ def _stored_turns(conv: ImportedConversation) -> list[dict[str, Any]]:
     ]
 
 
-def _estimate(items: Iterable[dict[str, Any]], chosen: Collection[uuid.UUID]) -> dict[str, Any]:
+def _estimate(
+    items: Iterable[dict[str, Any]], chosen: Collection[uuid.UUID], *, group_batch: int
+) -> dict[str, Any]:
+    """Segmenting by the pending text's length, plus grouping by batch (chat-import spec §5.4):
+    until segmenting, a conversation counts as SEGMENTS_PER_CONVERSATION segments; each batch
+    reads the forest (FOREST_CHARS, an allowance) and one line per segment."""
     picked = [i for i in items if uuid.UUID(i["id"]) in chosen]
     chars = sum(i["pending_chars"] for i in picked)
-    tokens = math.ceil(chars / IMPORT_CHARS_PER_TOKEN * PROMPT_OVERHEAD)
-    return {"tokens": tokens + OUTPUT_PER_CONVERSATION * len(picked), "basis": "chars"}
+    segmenting = estimate_tokens(chars, OUTPUT_PER_CONVERSATION * len(picked))
+    segments = SEGMENTS_PER_CONVERSATION * len(picked)
+    batches = math.ceil(segments / group_batch)
+    grouping = estimate_tokens(
+        batches * FOREST_CHARS + segments * SEGMENT_LINE_CHARS, OUTPUT_PER_BATCH * batches
+    )
+    return {"tokens": segmenting + grouping, "basis": "chars", "grouping": grouping}
 
 
 # Everything but `turns`: the watermark and hash decide; the turns come from the upload.
@@ -110,7 +134,9 @@ def _refuse(active: ImportRun) -> ImportActive:
     return ImportActive(f"import {active.id} is not finished: cancel it or finish it first")
 
 
-async def create_run(s: AsyncSession, parsed: ParsedExport, *, token_budget: int) -> ImportRun:
+async def create_run(
+    s: AsyncSession, parsed: ParsedExport, *, token_budget: int, group_batch: int
+) -> ImportRun:
     """One transaction: store or refresh every parsed conversation, never touching its watermark,
     and create the run with every conversation that has pending turns selected."""
     if (active := await _active(s)) is not None:
@@ -159,7 +185,7 @@ async def create_run(s: AsyncSession, parsed: ParsedExport, *, token_budget: int
     chosen = [uuid.UUID(i["id"]) for i in items if i["pending_turns"]]
     run.items = items
     run.conversation_ids = chosen
-    run.estimate = _estimate(items, set(chosen))
+    run.estimate = _estimate(items, set(chosen), group_batch=group_batch)
     run.stats = {
         "total": len(items),
         **{state: sum(i["state"] == state for i in items) for state in STATES},
@@ -212,7 +238,7 @@ async def run_conversations(s: AsyncSession, run: ImportRun) -> list[Conversatio
 
 
 async def select_conversations(
-    s: AsyncSession, run_id: uuid.UUID, ids: list[uuid.UUID]
+    s: AsyncSession, run_id: uuid.UUID, ids: list[uuid.UUID], *, group_batch: int
 ) -> ImportRun:
     run = await get_run(s, run_id)
     if run.status != ImportRunStatus.PARSED:
@@ -224,15 +250,6 @@ async def select_conversations(
             f"not selectable in this import: {', '.join(sorted(map(str, strangers)))}"
         )
     run.conversation_ids = [uuid.UUID(i["id"]) for i in run.items if uuid.UUID(i["id"]) in chosen]
-    run.estimate = _estimate(run.items, chosen)
-    await s.commit()
-    return run
-
-
-async def cancel_run(s: AsyncSession, run_id: uuid.UUID) -> ImportRun:
-    run = await get_run(s, run_id)
-    if run.finished:
-        raise Conflict(f"import {run.id} is already {run.status}")
-    run.status = ImportRunStatus.CANCELLED
+    run.estimate = _estimate(run.items, chosen, group_batch=group_batch)
     await s.commit()
     return run

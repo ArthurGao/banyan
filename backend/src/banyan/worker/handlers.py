@@ -11,7 +11,18 @@ from banyan.jobs import Claimed, Handler, Permanent, RetryLater
 from banyan.llm import Role, RoleError, Unavailable
 from banyan.models import JobKind, Topic
 from banyan.pipeline.events import ErrorEvent, Event
-from banyan.services import answers, compress, episodes, notes, proposals, runs
+from banyan.services import (
+    answers,
+    chat_import_apply,
+    chat_import_group,
+    chat_import_runs,
+    chat_import_segment,
+    compress,
+    episodes,
+    notes,
+    proposals,
+    runs,
+)
 from banyan.steward import StewardRejected, collection_name
 from banyan.worker.connector import pause
 from banyan.worker.context import WorkerContext
@@ -29,6 +40,9 @@ def handlers(ctx: WorkerContext) -> dict[str, Handler]:
         JobKind.NODE_EXPLAIN: partial(node_explain, ctx),
         JobKind.NOTES_UPDATE: partial(notes_update, ctx),
         JobKind.BRANCH_COMPRESS: partial(branch_compress, ctx),
+        JobKind.IMPORT_SEGMENT: partial(import_segment, ctx),
+        JobKind.IMPORT_GROUP: partial(import_group, ctx),
+        JobKind.IMPORT_APPLY: partial(import_apply, ctx),
     }
     if ctx.steward is not None:  # the KB writes wait for steward (design §8)
         registry[JobKind.COLLECTION_ENSURE] = partial(collection_ensure, ctx)
@@ -50,9 +64,18 @@ class ModelUnavailable(Exception):
 
 async def settled(ctx: WorkerContext, job: Claimed, status: str) -> None:
     """A run's status settles when one of its jobs ends, done or dead (design §5.1.1)."""
-    if job.kind == JobKind.NODE_EXPLAIN and "run_id" in job.payload and status in ("done", "dead"):
+    if status not in ("done", "dead") or "run_id" not in job.payload:
+        return
+    run_id = uuid.UUID(job.payload["run_id"])
+    if job.kind == JobKind.NODE_EXPLAIN:
         async with ctx.sessions() as s:
-            await runs.settle(s, uuid.UUID(job.payload["run_id"]))
+            await runs.settle(s, run_id)
+    elif job.kind == JobKind.IMPORT_SEGMENT:  # the last one hands over to grouping (§15)
+        async with ctx.sessions() as s:
+            await chat_import_runs.settle_segmenting(s, run_id)
+    elif job.kind in (JobKind.IMPORT_GROUP, JobKind.IMPORT_APPLY) and status == "dead":
+        async with ctx.sessions() as s:
+            await chat_import_runs.give_up(s, run_id, JobKind(job.kind))
 
 
 async def collection_ensure(ctx: WorkerContext, job: Claimed) -> None:
@@ -207,3 +230,29 @@ def _steward_rejections_final() -> Iterator[None]:
         yield
     except StewardRejected as exc:
         raise Permanent(str(exc)) from exc
+
+
+async def import_segment(ctx: WorkerContext, job: Claimed) -> None:
+    """One conversation of a chat import cut into segments (design §15)."""
+    result = await chat_import_segment.segment_conversation(
+        ctx.sessions, ctx.llm, run_id=uuid.UUID(job.payload["run_id"]),
+        conversation_id=uuid.UUID(job.payload["conversation_id"]),
+    )  # fmt: skip
+    if result == "wait":
+        raise RetryLater("the import is paused or out of budget", after_s=WAITING_RUN_RETRY_S)
+
+
+async def import_group(ctx: WorkerContext, job: Claimed) -> None:
+    """A chat import's segments placed into the forest, batch by batch (design §15)."""
+    run_id = uuid.UUID(job.payload["run_id"])
+    if (
+        await chat_import_group.group_run(ctx.sessions, ctx.llm, ctx.settings, run_id=run_id)
+        == "wait"
+    ):
+        raise RetryLater("the import is paused or out of budget", after_s=WAITING_RUN_RETRY_S)
+
+
+async def import_apply(ctx: WorkerContext, job: Claimed) -> None:
+    """A reviewed chat import built into topics, nodes and imported branches (design §15)."""
+    async with ctx.sessions() as s:
+        await chat_import_apply.apply_run(s, uuid.UUID(job.payload["run_id"]))

@@ -7,9 +7,14 @@ import { Badge } from '@/components/ui/badge'
 // outlined green, `llm` / `web` outlined neutral (comp A).
 const VARIANT = { kb: 'kb', mixed: 'kb-outline', llm: 'quiet', web: 'quiet', imported: 'quiet' } as const
 
-/** `file`: the document an imported explanation came from (design §5.6). */
-export function SourceBadge({ source, file }: { source: Source; file?: string | null }) {
+const CHAT = /^import:(claude|chatgpt):/
+
+/** `file`: the document an imported explanation came from (design §5.6); `provenance`: an answer
+ * imported from a chat names its provider (`import:<provider>:<model>`, design §15). */
+export function SourceBadge({ source, file, provenance }: { source: Source; file?: string | null; provenance?: string | null }) {
   const { t } = useTranslation()
+  const chat = source === 'imported' ? CHAT.exec(provenance ?? '')?.[1] : undefined
+  const from = file ?? (chat ? t(`chatImport.provider.${chat}`) : null)
   return (
     <Badge
       variant={VARIANT[source]}
@@ -19,7 +24,7 @@ export function SourceBadge({ source, file }: { source: Source; file?: string | 
     >
       {source === 'kb' && <BookMarked aria-hidden />}
       {t(`message.sourceFrom.${source}`)}
-      {file && ` · ${file}`}
+      {from && ` · ${from}`}
     </Badge>
   )
 }

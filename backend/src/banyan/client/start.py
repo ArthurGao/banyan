@@ -131,10 +131,15 @@ def default_frontend_dist() -> Path | None:
 def client_settings(settings: Settings) -> Settings:
     """The worker runs at most one job fewer than lite-aicli has slots per CLI, so a learner's own
     request always finds one free (lite-aicli answers `busy` past its slots instead of queueing).
-    Generate-all then explains one node at a time; a lower value from banyan.env is kept."""
+    Generate-all then explains one node at a time, a chat import segments one conversation at a
+    time; a lower value from banyan.env is kept."""
     slots = min(settings.worker_slots, MAX_CONCURRENCY - 1)
     return settings.model_copy(
-        update={"worker_slots": slots, "bulk_concurrency": min(settings.bulk_concurrency, slots)}
+        update={
+            "worker_slots": slots,
+            "bulk_concurrency": min(settings.bulk_concurrency, slots),
+            "chat_import_concurrency": min(settings.chat_import_concurrency, slots),
+        }
     )
 
 

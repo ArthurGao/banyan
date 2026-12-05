@@ -25,6 +25,7 @@ from banyan.jobs.runner import Activity
 from banyan.knowledge import LocalKnowledge
 from banyan.llm import RoleClient, load_roles
 from banyan.llm.fakes import FakeLLM, demo_answers
+from banyan.llm.roles import CHAT_IMPORT_ROLES
 from banyan.pipeline.types import CHARS_PER_TOKEN
 from banyan.services.answers import RunningAnswers
 from banyan.services.llm_choice import LlmChooser
@@ -232,7 +233,9 @@ def _llm_from(settings: Settings) -> RoleClient:
         return fake.client(timeout_s=settings.role_timeout_s)
     if settings.roles_file is None:
         raise RuntimeError("BANYAN_ROLES_FILE is not set (or set BANYAN_FAKES=1 for development)")
-    config = load_roles(settings.roles_file)
+    config = load_roles(
+        settings.roles_file, require=CHAT_IMPORT_ROLES if settings.chat_import_enabled else ()
+    )
     return RoleClient.from_config(config, timeout_s=settings.role_timeout_s)
 
 

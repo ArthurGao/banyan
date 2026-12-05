@@ -437,3 +437,49 @@ async def test_a_switch_keeps_the_running_call_and_moves_the_next_one() -> None:
 
     assert await running == Verdict(needs_web=True)  # finished on the model it started with
     assert await call() == Verdict(needs_web=False)  # the next call uses the new one
+
+
+def test_chat_import_roles_are_required_only_when_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from banyan.config import Settings
+    from banyan.llm.roles import CHAT_IMPORT_ROLES
+    from banyan.main import _llm_from
+
+    monkeypatch.setenv("TEST_ANTHROPIC_KEY", "k")
+    path = write(tmp_path, VALID)
+    with pytest.raises(ValueError, match=r"role import\.group has no model; role import\.segment"):
+        load_roles(path, require=CHAT_IMPORT_ROLES)
+    off = Settings(
+        _env_file=None, api_token="x" * 32, database_url="sqlite+aiosqlite:///u",
+        roles_file=path, chat_import_enabled=False, fakes=False,
+    )  # fmt: skip
+    assert not _llm_from(off).configured(Role.IMPORT_SEGMENT)
+    with pytest.raises(ValueError, match=r"import\.segment"):
+        _llm_from(off.model_copy(update={"chat_import_enabled": True}))
+    roles = VALID["roles"] | {
+        "import.segment": "ollama/qwen3:8b",
+        "import.group": "anthropic/strong",
+    }  # type: ignore[operator]
+    on = off.model_copy(
+        update={
+            "chat_import_enabled": True,
+            "roles_file": write(tmp_path, VALID | {"roles": roles}),
+        }
+    )
+    assert _llm_from(on).provenance(Role.IMPORT_GROUP) == "import.group:anthropic:strong"
+
+
+def test_context_tokens_come_from_the_model_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from banyan.llm import RoleClient
+
+    monkeypatch.setenv("TEST_ANTHROPIC_KEY", "k")
+    roles = VALID["roles"] | {"import.segment": "ollama/qwen3:8b"}  # type: ignore[operator]
+    client = RoleClient.from_config(
+        load_roles(write(tmp_path, VALID | {"roles": roles})), timeout_s=10
+    )
+    assert client.context_tokens(Role.IMPORT_SEGMENT) == 32000
+    assert client.context_tokens(Role.OUTLINE_GENERATE) == 200000
+    assert FakeLLM().client(context_tokens=1234).context_tokens(Role.IMPORT_SEGMENT) == 1234

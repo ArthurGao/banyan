@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import type { BranchPatch, MessageOut } from '@/api/generated'
+import type { BranchPatch, ImportOriginOut, MessageOut } from '@/api/generated'
 import { api } from '@/api/endpoints'
 import { QueryError, QueryLoading } from '@/components/QueryState'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import { StreamingMessage } from '@/features/message/StreamingMessage'
 import { Busy } from '@/components/StatusLine'
 import { useTopicContext } from '@/features/topic/context'
 import { toastError } from '@/lib/errors'
+import { useFormatDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { refreshAfterAnswer, useBranch, useLatestAnswer } from '@/lib/queries'
 import { runStream, useStream, type StreamRunner } from '@/lib/useStream'
@@ -107,6 +108,7 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
             {node?.title}
           </Link>
           <h1 className="mt-1 font-serif text-2xl leading-snug font-medium">{b.title}</h1>
+          {branch.data.import_origin && <ImportOrigin origin={branch.data.import_origin} />}
           {b.closed_at && (
             <p className="text-xs text-muted-foreground">
               {t('node.closed')} · {t('branch.reopen')}
@@ -214,6 +216,30 @@ function BranchView({ branchId, nodeId }: { branchId: string; nodeId: string }) 
           </ul>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+/** Where an imported branch came from (design §15): the chat, when it started, the rest of it. */
+function ImportOrigin({ origin }: { origin: ImportOriginOut }) {
+  const { t } = useTranslation()
+  const day = useFormatDay()
+  return (
+    <div className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground">
+      <p>
+        {t('branch.importedFrom', { provider: t(`chatImport.provider.${origin.provider}`), title: origin.conversation_title })}
+        {origin.started_at && ` · ${day(origin.started_at)}`}
+      </p>
+      {origin.others.length > 0 && (
+        <p className="flex flex-wrap gap-x-2">
+          <span>{t('branch.sameChat')}</span>
+          {origin.others.map((o) => (
+            <Link key={o.branch_id} to={`/topics/${o.topic_id}/nodes/${o.node_id}/branches/${o.branch_id}`} className="underline hover:text-foreground">
+              {o.title}
+            </Link>
+          ))}
+        </p>
+      )}
     </div>
   )
 }

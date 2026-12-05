@@ -54,14 +54,15 @@ export function ProjectDialog({ project, onClose }: { project?: ProjectOut | und
 }
 
 /** Which project a topic is in; `null` is none. Shows nothing until there is a project to pick;
- * with `labelled`, under a visible label. */
-export function ProjectSelect({ value, onChange, labelled = false }: { value: string | null; onChange: (id: string | null) => void; labelled?: boolean }) {
+ * with `labelled`, under a visible label (`label`, or "Project"). */
+export function ProjectSelect({ value, onChange, labelled = false, label }: { value: string | null; onChange: (id: string | null) => void; labelled?: boolean; label?: string }) {
   const { t } = useTranslation()
   const projects = useProjects()
+  const name = label ?? t('projects.field')
   if (!projects.data?.length) return null
   const select = (
     <Select value={value ?? NONE} onValueChange={(v) => { onChange(v === NONE ? null : v) }}>
-      <SelectTrigger className="w-56" aria-label={t('projects.field')}>
+      <SelectTrigger className="w-56" aria-label={name}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -77,7 +78,7 @@ export function ProjectSelect({ value, onChange, labelled = false }: { value: st
   if (!labelled) return select
   return (
     <div className="flex flex-col gap-2">
-      <Label>{t('projects.field')}</Label>
+      <Label>{name}</Label>
       {select}
     </div>
   )

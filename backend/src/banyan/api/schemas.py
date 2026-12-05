@@ -163,6 +163,22 @@ class BranchPatch(BaseModel):
     closed: bool | None = None
 
 
+class ImportedBranchRef(BaseModel):
+    branch_id: uuid.UUID
+    node_id: uuid.UUID
+    topic_id: uuid.UUID
+    title: str
+
+
+class ImportOriginOut(BaseModel):
+    """Where an imported branch came from (design §15)."""
+
+    provider: ImportProvider
+    conversation_title: str
+    started_at: datetime | None
+    others: list[ImportedBranchRef] = Field(description="Other branches cut from the same chat")
+
+
 class BranchOut(_Out):
     id: uuid.UUID
     node_id: uuid.UUID
@@ -199,6 +215,9 @@ class NodeDetail(BaseModel):
 class BranchDetail(BaseModel):
     branch: BranchOut
     messages: list[MessageOut] = Field(description="Committed messages only (status done)")
+    import_origin: ImportOriginOut | None = Field(
+        default=None, description="An imported branch's chat (design §15)"
+    )
 
 
 class AskBody(BaseModel):
@@ -447,6 +466,7 @@ class DocumentPreview(BaseModel):
 class ImportEstimate(BaseModel):
     tokens: int
     basis: Literal["chars"] = Field(description="Estimated from the pending text's length")
+    grouping: int = Field(default=0, description="Of `tokens`, grouping's share (by batch)")
 
 
 class UnparseableOut(BaseModel):
@@ -473,6 +493,14 @@ class ImportConversationOut(BaseModel):
     selected: bool
 
 
+class ImportProgressOut(BaseModel):
+    conversations: int
+    segmented: int = Field(description="Conversations cut into segments")
+    failed: int = Field(description="Conversations whose segmenting gave up")
+    batches: int = Field(description="Grouping batches, 0 until grouping starts")
+    grouped: int
+
+
 class ImportRunOut(_Out):
     id: uuid.UUID
     provider: ImportProvider
@@ -486,14 +514,163 @@ class ImportRunOut(_Out):
     conversations: list[ImportConversationOut] | None = Field(
         default=None, description="The upload's conversations; absent in the list of runs"
     )
+    tokens_used: int | None = Field(default=None, description="Absent in the list of runs")
+    progress: ImportProgressOut | None = Field(default=None, description="Absent in the list")
 
 
 class ImportSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     conversation_ids: list[uuid.UUID]
 
 
-class ImportAction(BaseModel):
-    action: Literal["cancel"]
+class ImportStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start"]
+    token_budget: int | None = Field(default=None, gt=0)
 
 
-ImportRunPatch = ImportSelection | ImportAction
+class ImportControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["pause", "resume", "cancel"] | None = None
+    add_budget: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.action is None and self.add_budget is None:
+            raise ValueError("give an action or add_budget")
+        return self
+
+
+ImportRunPatch = ImportSelection | ImportStart | ImportControl
+
+
+DRAFT_KEY = r"^[a-z0-9-]{1,40}$"
+DraftKey = Annotated[str, StringConstraints(pattern=DRAFT_KEY)]
+
+
+class ReviewNodeOut(BaseModel):
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    depth: int
+    position: int
+    title: str
+
+
+class ReviewTopicOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    nodes: list[ReviewNodeOut]
+
+
+class ImportDraftOut(BaseModel):
+    key: str
+    title: str
+    goal: str
+    language: Language
+
+
+class ImportDraftNodeOut(BaseModel):
+    key: str
+    draft_topic_key: str | None
+    topic_id: uuid.UUID | None
+    parent_key: str | None
+    parent_node_id: uuid.UUID | None
+    title: str
+    summary: str
+    position: int
+    depth: int
+
+
+class OnNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["node"]
+    node_id: uuid.UUID
+
+
+class OnDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["draft"]
+    key: DraftKey
+
+
+class Skipped(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["skip", "unsorted"]
+
+
+ImportPlacement = Annotated[OnNode | OnDraft | Skipped, Field(discriminator="kind")]
+
+
+class ImportSegmentOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    conversation_title: str
+    seq: int
+    title: str
+    summary: str
+    learning: bool
+    segment_failed: bool
+    placement: ImportPlacement | None = Field(description="None until grouped")
+    turns: tuple[int, int] = Field(description="First and last turn, 0-based, inclusive")
+    card_count: int
+
+
+class FailedConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
+class ImportReviewOut(BaseModel):
+    topics: list[ReviewTopicOut] = Field(description="Every existing topic, for the picker")
+    drafts: list[ImportDraftOut]
+    draft_nodes: list[ImportDraftNodeOut]
+    segments: list[ImportSegmentOut]
+    failed_conversations: list[FailedConversationOut]
+    retrying: list[FailedConversationOut] = Field(
+        description="Retried conversations being segmented again; Build waits for them"
+    )
+    stale: int = Field(description="Segments the last apply sent back to unsorted: target deleted")
+    apply_failed: bool = Field(description="The last apply gave up; nothing of it was built")
+
+
+class ImportTurnOut(BaseModel):
+    role: str
+    content_md: str
+    created_at: datetime | None
+
+
+class ImportSegmentTextOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    turns: list[ImportTurnOut]
+
+
+class ImportApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: uuid.UUID | None = Field(default=None, description="The project new topics go in")
+
+
+class ImportDraftIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    goal: str = Field(default="", max_length=2000)
+    language: Language
+
+
+class ImportDraftNodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    summary: str = Field(default="", max_length=2000)
+    draft_topic_key: DraftKey | None = None
+    topic_id: uuid.UUID | None = None
+    parent_key: DraftKey | None = None
+    parent_node_id: uuid.UUID | None = None
+    position: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _one_topic_one_parent(self) -> Self:
+        if (self.draft_topic_key is None) == (self.topic_id is None):
+            raise ValueError("give draft_topic_key or topic_id, not both")
+        if self.parent_key is not None and self.parent_node_id is not None:
+            raise ValueError("give parent_key or parent_node_id, not both")
+        return self

@@ -30,7 +30,7 @@ async def describe(s: AsyncSession, node_id: uuid.UUID) -> str:
         .join(Branch, Branch.id == Message.branch_id)
         .where(
             Branch.node_id == node_id,
-            Branch.kind == BranchKind.QUESTION,
+            Branch.kind != BranchKind.MAIN,  # asked in a question or an imported chat
             Message.role == MessageRole.USER,
         )
     )

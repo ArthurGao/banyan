@@ -32,3 +32,17 @@ test('a model answer keeps its feedback buttons', () => {
   renderWithApp(<AssistantMessage message={message({})} onReanswer={() => undefined} onChanged={() => undefined} />)
   expect(screen.getByRole('button', { name: 'Helpful' })).toBeInTheDocument()
 })
+
+test('an answer from an imported chat shows its provider', () => {
+  renderWithApp(
+    <AssistantMessage
+      message={message({
+        source: 'imported', provenance: 'import:chatgpt:gpt-4o',
+        path: [{ step: 'import', status: 'ok', detail: { provider: 'chatgpt', external_id: 'x', turns: [0, 1] } }],
+      })}
+      onReanswer={() => undefined}
+      onChanged={() => undefined}
+    />,
+  )
+  expect(screen.getByText('Imported · ChatGPT')).toBeInTheDocument()
+})

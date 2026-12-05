@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     chat_import_enabled: bool = False
     chat_import_max_upload_bytes: int = Field(default=2 * 2**30, gt=0)
     chat_import_max_bytes: int = Field(default=200 * 2**20, gt=0)
+    # I2: segments per import.group call, and segment jobs at a time (design §15).
+    chat_import_group_batch: int = Field(default=150, ge=10)
+    chat_import_concurrency: int = Field(default=2, ge=1)
     # Retrieval (design §6.2 step 3, §6.5): items kept and their estimated tokens.
     retrieve_top_k: int = Field(default=8, ge=1, le=50)
     context_budget: int = Field(default=3000, gt=0)

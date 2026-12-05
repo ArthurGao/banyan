@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from banyan.importing.chats import Turn, turns_hash
 from banyan.models import ImportConversation, ImportProvider, ImportRun, ImportRunStatus
 from banyan.models.types import UuidList
+from banyan.services import chat_imports
 from tests.conftest import API_TOKEN, Sessions, client_for, rows
 from tests.unit.chat_import_samples import chatgpt_conversation, chatgpt_linear, export_zip
 
@@ -97,8 +98,17 @@ def turns_of(texts: list[str]) -> list[tuple[str, str]]:
     return [("user" if i % 2 == 0 else "assistant", t) for i, t in enumerate(texts)]
 
 
-def estimate(chars: int, conversations: int) -> int:
+def segmenting(chars: int, conversations: int) -> int:
     return math.ceil(chars / 3.5 * 1.15) + 1500 * conversations
+
+
+def grouping(segments: int, batches: int) -> int:
+    return math.ceil((batches * 8000 + segments * 300) / 3.5 * 1.15) + 2000 * batches
+
+
+def estimate(chars: int, conversations: int) -> int:
+    """Segmenting plus grouping (I2): a few conversations, one batch of 3 segments each."""
+    return segmenting(chars, conversations) + grouping(3 * conversations, 1)
 
 
 async def test_upload_parses_and_counts(chats: httpx.AsyncClient, tmp_path: Path) -> None:
@@ -122,7 +132,11 @@ async def test_upload_parses_and_counts(chats: httpx.AsyncClient, tmp_path: Path
         ("new", 2, 14, True),
         ("new", 4, 8, True),
     ]
-    assert run["estimate"] == {"tokens": estimate(22, 2), "basis": "chars"}
+    assert run["estimate"] == {
+        "tokens": estimate(22, 2),
+        "basis": "chars",
+        "grouping": grouping(6, 1),
+    }
     assert run["token_budget"] == 500_000
     got = (await chats.get(f"/v1/imports/chats/{run['id']}")).json()
     assert got["conversations"] == convs
@@ -275,3 +289,20 @@ async def test_a_chunked_upload_is_cut_off_at_the_limit(migrated_url: str) -> No
         )
     assert response.status_code == 413
     assert response.json()["title"] == "too_large"
+
+
+def test_the_estimate_counts_grouping_by_batch() -> None:
+    """Chat-import spec §5.4: grouping is estimated by batch, so a budget set at the estimate does
+    not stop at the first group batch. 3 segments a conversation are assumed until segmenting."""
+
+    def items(n: int) -> list[dict[str, Any]]:
+        return [{"id": str(uuid.UUID(int=i + 1)), "pending_chars": 70} for i in range(n)]
+
+    for n, batches in ((1, 1), (60, 2)):  # 180 segments at 150 a batch: two batches
+        picked = items(n)
+        got = chat_imports._estimate(picked, {uuid.UUID(i["id"]) for i in picked}, group_batch=150)
+        assert got == {
+            "tokens": segmenting(70 * n, n) + grouping(3 * n, batches),
+            "basis": "chars",
+            "grouping": grouping(3 * n, batches),
+        }

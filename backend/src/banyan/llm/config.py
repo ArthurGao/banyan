@@ -14,6 +14,7 @@ ones, and each provider's key variable is set. Whether a model answers is /healt
 """
 
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal, Self
 
@@ -102,8 +103,11 @@ class RolesConfig(BaseModel):
         )
 
 
-def load_roles(path: Path) -> RolesConfig:
+def load_roles(path: Path, *, require: Iterable[Role] = ()) -> RolesConfig:
+    """`require`: roles a feature that is switched on needs besides REQUIRED_ROLES."""
     config = RolesConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    if unmapped := sorted(set(require) - config.roles.keys()):
+        raise ValueError("; ".join(f"role {role.value} has no model" for role in unmapped))
     if missing := config.missing_keys():
         raise ValueError(f"API key variables not set: {', '.join(missing)}")
     return config

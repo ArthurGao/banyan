@@ -10,7 +10,7 @@ import uuid
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -142,8 +142,8 @@ async def _material(
     s: AsyncSession, node_id: uuid.UUID, seen: Incorporated
 ) -> tuple[list[SourceText], Incorporated]:
     """What the notes do not include yet, and the watermarks once it is in: the explanation (by
-    message id) and, per closed (or marked-good) question branch, the turns after the last one
-    taken in. A branch
+    message id) and, per closed (or marked-good) question branch and per imported branch, the
+    turns after the last one taken in. A branch
     reopened, continued and closed again brings only its new turns."""
     material: list[SourceText] = []
     marks: dict[str, str] = dict(seen.get("branches", {}))
@@ -152,14 +152,18 @@ async def _material(
     if explained is not None and explanation_id != seen.get("explanation"):
         kind: SourceKind = "imported" if explained.source == Source.IMPORTED else "kb"
         material.append(SourceText(explanation_id or "", kind, explained.content_md))
+    # A finished question branch, or one where the learner marked an answer good (design §5.4).
+    finished = or_(Branch.closed_at.is_not(None), Branch.id.in_(_marked_good))
     rows = await s.execute(
-        select(Branch, Message)
+        select(Branch, Message, finished)
         .join(Message, Message.branch_id == Branch.id)
         .where(
             Branch.node_id == node_id,
-            Branch.kind == BranchKind.QUESTION,
-            # A finished branch, or one where the learner marked an answer good (design §5.4).
-            or_(Branch.closed_at.is_not(None), Branch.id.in_(_marked_good)),
+            # An imported branch is past study: its imported turns are material at once (§15).
+            or_(
+                and_(Branch.kind == BranchKind.QUESTION, finished),
+                Branch.kind == BranchKind.IMPORTED,
+            ),
             Message.status == MessageStatus.DONE,
             branches.CURRENT,
         )
@@ -167,9 +171,14 @@ async def _material(
     )
     turns: dict[uuid.UUID, list[Message]] = {}
     titles: dict[uuid.UUID, str] = {}
-    for branch, message in rows.all():
+    cut: set[uuid.UUID] = set()  # imported branches whose follow-ups wait (not finished)
+    for branch, message, done in rows.all():
+        if branch.id in cut:
+            continue
         turns.setdefault(branch.id, []).append(message)
         titles[branch.id] = branch.title
+        if branch.kind == BranchKind.IMPORTED and not done and message.id == branch.episode_through:
+            cut.add(branch.id)  # the last imported turn: what follows was asked here
     for branch_id, messages in turns.items():
         mark = marks.get(str(branch_id))
         new = branches.after(messages, uuid.UUID(mark) if mark else None)

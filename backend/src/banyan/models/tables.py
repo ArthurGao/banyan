@@ -28,6 +28,7 @@ from banyan.models.enums import (
     ExplainMode,
     ExportStatus,
     Feedback,
+    ImportCardStatus,
     ImportProvider,
     ImportRunStatus,
     JobKind,
@@ -43,7 +44,7 @@ from banyan.models.enums import (
     Source,
     TopicStatus,
 )
-from banyan.models.types import Json, StrList, UtcDateTime, UuidList
+from banyan.models.types import Json, NullableJson, StrList, UtcDateTime, UuidList
 
 # The deepest depth the database accepts (four levels); BANYAN_OUTLINE_MAX_LEVELS sets the limit
 # the outline is held to, 3 or 4 (design §4).
@@ -143,6 +144,16 @@ class Branch(Base):
     episode_through: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("messages.id", ondelete="SET NULL", use_alter=True)
     )
+    # The chat-import segment an `imported` branch was built from (design §15).
+    import_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "import_segments.id",
+            ondelete="SET NULL",
+            name="branches_import_segment_id_fkey",
+            use_alter=True,
+        ),
+    )
 
 
 class Message(Base):
@@ -227,6 +238,10 @@ class UsageLog(Base):
             "generation_run_id",
             where="generation_run_id IS NOT NULL",
         ),
+        # A chat import's tokens are summed before each of its model calls.
+        partial_index(
+            "ix_usage_log_import_run", "import_run_id", where="import_run_id IS NOT NULL"
+        ),
     )
 
     topic_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -240,6 +255,10 @@ class UsageLog(Base):
         ForeignKey(
             "generation_runs.id", ondelete="SET NULL", name="usage_log_generation_run_id_fkey"
         ),
+    )
+    import_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("import_runs.id", ondelete="SET NULL", name="usage_log_import_run_id_fkey"),
     )
     role: Mapped[str] = mapped_column(String(64))
     provider: Mapped[str] = mapped_column(String(64))
@@ -379,3 +398,106 @@ class ImportConversation(Base):
             "import_runs.id", ondelete="SET NULL", name="fk_import_conversations_last_run_id"
         ),
     )
+
+
+def _run_fk() -> ForeignKey:
+    return ForeignKey("import_runs.id", ondelete="CASCADE")
+
+
+class ImportSegment(Base):
+    """A topic segment of one conversation in one run (design §15): turns `turn_from`..`turn_to`
+    (0-based, inclusive). `placement` is None until grouped, then `{"kind": "node", "node_id"}`,
+    `{"kind": "draft", "key"}` (a draft node), `{"kind": "skip"}` or `{"kind": "unsorted"}`."""
+
+    __tablename__ = "import_segments"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "conversation_id", "seq", name="uq_import_segments_run_conv_seq"
+        ),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, _run_fk(), index=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("import_conversations.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    turn_from: Mapped[int] = mapped_column(Integer)
+    turn_to: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(300))
+    summary: Mapped[str] = mapped_column(Text)
+    learning: Mapped[bool] = mapped_column(Boolean)
+    segment_failed: Mapped[bool] = mapped_column(Boolean)  # the model's cut failed twice
+    placement: Mapped[dict[str, Any] | None] = mapped_column(NullableJson)
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("branches.id", ondelete="SET NULL", name="fk_import_segments_branch_id")
+    )
+
+
+class ImportDraft(Base):
+    """A proposed new topic, under review (design §15); becomes a topic when the run is applied."""
+
+    __tablename__ = "import_drafts"
+    __table_args__ = (UniqueConstraint("run_id", "key", name="uq_import_drafts_run_key"),)
+
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, _run_fk())
+    key: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(300))
+    goal: Mapped[str] = mapped_column(Text)
+    language: Mapped[Language] = mapped_column(enum_column(Language, "topic_language"))
+
+
+class ImportDraftNode(Base):
+    """A proposed new node (design §15): in a draft topic (`draft_topic_key`) or an existing one
+    (`topic_id`); its parent a draft node (`parent_key`), an existing node (`parent_node_id`) or
+    none (top level)."""
+
+    __tablename__ = "import_draft_nodes"
+    __table_args__ = (
+        UniqueConstraint("run_id", "key", name="uq_import_draft_nodes_run_key"),
+        CheckConstraint(
+            "(draft_topic_key IS NULL) <> (topic_id IS NULL)", name="ck_import_draft_nodes_topic"
+        ),
+        CheckConstraint(
+            "NOT (parent_key IS NOT NULL AND parent_node_id IS NOT NULL)",
+            name="ck_import_draft_nodes_parent",
+        ),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, _run_fk())
+    key: Mapped[str] = mapped_column(String(40))
+    draft_topic_key: Mapped[str | None] = mapped_column(String(40))
+    topic_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("topics.id", ondelete="CASCADE", name="fk_import_draft_nodes_topic_id")
+    )
+    parent_key: Mapped[str | None] = mapped_column(String(40))
+    parent_node_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("nodes.id", ondelete="CASCADE", name="fk_import_draft_nodes_parent_node_id"),
+    )
+    title: Mapped[str] = mapped_column(String(300))
+    summary: Mapped[str] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class ImportCard(Base):
+    """A knowledge card cut from a segment (design §15, approach A): reviewed in Banyan before it
+    is proposed to the knowledge base (I3)."""
+
+    __tablename__ = "import_cards"
+
+    segment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("import_segments.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("topics.id", ondelete="SET NULL", name="fk_import_cards_topic_id")
+    )
+    node_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("nodes.id", ondelete="SET NULL", name="fk_import_cards_node_id")
+    )
+    title: Mapped[str] = mapped_column(String(300))
+    content_md: Mapped[str] = mapped_column(Text)
+    status: Mapped[ImportCardStatus] = mapped_column(
+        enum_column(ImportCardStatus, "import_card_status")
+    )
+    edited: Mapped[bool] = mapped_column(Boolean)
+    proposed_entry_id: Mapped[str | None] = mapped_column(String(200))

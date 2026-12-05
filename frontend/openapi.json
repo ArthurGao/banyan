@@ -125,6 +125,17 @@
           "branch": {
             "$ref": "#/components/schemas/BranchOut"
           },
+          "import_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportOriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An imported branch's chat (design §15)"
+          },
           "messages": {
             "description": "Committed messages only (status done)",
             "items": {
@@ -144,7 +155,8 @@
       "BranchKind": {
         "enum": [
           "main",
-          "question"
+          "question",
+          "imported"
         ],
         "title": "BranchKind",
         "type": "string"
@@ -691,6 +703,25 @@
         "title": "ExportStatus",
         "type": "string"
       },
+      "FailedConversationOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "FailedConversationOut",
+        "type": "object"
+      },
       "Feedback": {
         "enum": [
           "none",
@@ -889,18 +920,59 @@
         "title": "Highlight",
         "type": "object"
       },
-      "ImportAction": {
+      "ImportApply": {
+        "additionalProperties": false,
         "properties": {
-          "action": {
-            "const": "cancel",
-            "title": "Action",
-            "type": "string"
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project new topics go in",
+            "title": "Project Id"
           }
         },
-        "required": [
-          "action"
-        ],
-        "title": "ImportAction",
+        "title": "ImportApply",
+        "type": "object"
+      },
+      "ImportControl": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause",
+                  "resume",
+                  "cancel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "add_budget": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add Budget"
+          }
+        },
+        "title": "ImportControl",
         "type": "object"
       },
       "ImportConversationOut": {
@@ -962,6 +1034,218 @@
         "title": "ImportConversationOut",
         "type": "object"
       },
+      "ImportDraftIn": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal",
+            "type": "string"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "language"
+        ],
+        "title": "ImportDraftIn",
+        "type": "object"
+      },
+      "ImportDraftNodeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_topic_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9-]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Topic Key"
+          },
+          "parent_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9-]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Key"
+          },
+          "parent_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Node Id"
+          },
+          "position": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "topic_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Id"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ImportDraftNodeIn",
+        "type": "object"
+      },
+      "ImportDraftNodeOut": {
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "draft_topic_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Topic Key"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "parent_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Key"
+          },
+          "parent_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Node Id"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic Id"
+          }
+        },
+        "required": [
+          "key",
+          "draft_topic_key",
+          "topic_id",
+          "parent_key",
+          "parent_node_id",
+          "title",
+          "summary",
+          "position",
+          "depth"
+        ],
+        "title": "ImportDraftNodeOut",
+        "type": "object"
+      },
+      "ImportDraftOut": {
+        "properties": {
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "goal",
+          "language"
+        ],
+        "title": "ImportDraftOut",
+        "type": "object"
+      },
       "ImportEstimate": {
         "properties": {
           "basis": {
@@ -969,6 +1253,12 @@
             "description": "Estimated from the pending text's length",
             "title": "Basis",
             "type": "string"
+          },
+          "grouping": {
+            "default": 0,
+            "description": "Of `tokens`, grouping's share (by batch)",
+            "title": "Grouping",
+            "type": "integer"
           },
           "tokens": {
             "title": "Tokens",
@@ -982,6 +1272,82 @@
         "title": "ImportEstimate",
         "type": "object"
       },
+      "ImportOriginOut": {
+        "description": "Where an imported branch came from (design §15).",
+        "properties": {
+          "conversation_title": {
+            "title": "Conversation Title",
+            "type": "string"
+          },
+          "others": {
+            "description": "Other branches cut from the same chat",
+            "items": {
+              "$ref": "#/components/schemas/ImportedBranchRef"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ImportProvider"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "provider",
+          "conversation_title",
+          "started_at",
+          "others"
+        ],
+        "title": "ImportOriginOut",
+        "type": "object"
+      },
+      "ImportProgressOut": {
+        "properties": {
+          "batches": {
+            "description": "Grouping batches, 0 until grouping starts",
+            "title": "Batches",
+            "type": "integer"
+          },
+          "conversations": {
+            "title": "Conversations",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Conversations whose segmenting gave up",
+            "title": "Failed",
+            "type": "integer"
+          },
+          "grouped": {
+            "title": "Grouped",
+            "type": "integer"
+          },
+          "segmented": {
+            "description": "Conversations cut into segments",
+            "title": "Segmented",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversations",
+          "segmented",
+          "failed",
+          "batches",
+          "grouped"
+        ],
+        "title": "ImportProgressOut",
+        "type": "object"
+      },
       "ImportProvider": {
         "description": "Where an imported conversation came from (design §15).",
         "enum": [
@@ -990,6 +1356,76 @@
         ],
         "title": "ImportProvider",
         "type": "string"
+      },
+      "ImportReviewOut": {
+        "properties": {
+          "apply_failed": {
+            "description": "The last apply gave up; nothing of it was built",
+            "title": "Apply Failed",
+            "type": "boolean"
+          },
+          "draft_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ImportDraftNodeOut"
+            },
+            "title": "Draft Nodes",
+            "type": "array"
+          },
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/ImportDraftOut"
+            },
+            "title": "Drafts",
+            "type": "array"
+          },
+          "failed_conversations": {
+            "items": {
+              "$ref": "#/components/schemas/FailedConversationOut"
+            },
+            "title": "Failed Conversations",
+            "type": "array"
+          },
+          "retrying": {
+            "description": "Retried conversations being segmented again; Build waits for them",
+            "items": {
+              "$ref": "#/components/schemas/FailedConversationOut"
+            },
+            "title": "Retrying",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ImportSegmentOut"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "stale": {
+            "description": "Segments the last apply sent back to unsorted: target deleted",
+            "title": "Stale",
+            "type": "integer"
+          },
+          "topics": {
+            "description": "Every existing topic, for the picker",
+            "items": {
+              "$ref": "#/components/schemas/ReviewTopicOut"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topics",
+          "drafts",
+          "draft_nodes",
+          "segments",
+          "failed_conversations",
+          "retrying",
+          "stale",
+          "apply_failed"
+        ],
+        "title": "ImportReviewOut",
+        "type": "object"
       },
       "ImportRunOut": {
         "properties": {
@@ -1035,6 +1471,17 @@
             "title": "Id",
             "type": "string"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent in the list"
+          },
           "provider": {
             "$ref": "#/components/schemas/ImportProvider"
           },
@@ -1047,6 +1494,18 @@
           "token_budget": {
             "title": "Token Budget",
             "type": "integer"
+          },
+          "tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent in the list of runs",
+            "title": "Tokens Used"
           }
         },
         "required": [
@@ -1080,7 +1539,138 @@
         "title": "ImportRunStatus",
         "type": "string"
       },
+      "ImportSegmentOut": {
+        "properties": {
+          "card_count": {
+            "title": "Card Count",
+            "type": "integer"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "conversation_title": {
+            "title": "Conversation Title",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "learning": {
+            "title": "Learning",
+            "type": "boolean"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "draft": "#/components/schemas/OnDraft",
+                    "node": "#/components/schemas/OnNode",
+                    "skip": "#/components/schemas/Skipped",
+                    "unsorted": "#/components/schemas/Skipped"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnNode"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OnDraft"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Skipped"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None until grouped",
+            "title": "Placement"
+          },
+          "segment_failed": {
+            "title": "Segment Failed",
+            "type": "boolean"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "description": "First and last turn, 0-based, inclusive",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "conversation_title",
+          "seq",
+          "title",
+          "summary",
+          "learning",
+          "segment_failed",
+          "placement",
+          "turns",
+          "card_count"
+        ],
+        "title": "ImportSegmentOut",
+        "type": "object"
+      },
+      "ImportSegmentTextOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ImportTurnOut"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "turns"
+        ],
+        "title": "ImportSegmentTextOut",
+        "type": "object"
+      },
       "ImportSelection": {
+        "additionalProperties": false,
         "properties": {
           "conversation_ids": {
             "items": {
@@ -1095,6 +1685,33 @@
           "conversation_ids"
         ],
         "title": "ImportSelection",
+        "type": "object"
+      },
+      "ImportStart": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "start",
+            "title": "Action",
+            "type": "string"
+          },
+          "token_budget": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Budget"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ImportStart",
         "type": "object"
       },
       "ImportStats": {
@@ -1139,6 +1756,68 @@
           "unparseable"
         ],
         "title": "ImportStats",
+        "type": "object"
+      },
+      "ImportTurnOut": {
+        "properties": {
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content_md",
+          "created_at"
+        ],
+        "title": "ImportTurnOut",
+        "type": "object"
+      },
+      "ImportedBranchRef": {
+        "properties": {
+          "branch_id": {
+            "format": "uuid",
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic_id": {
+            "format": "uuid",
+            "title": "Topic Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch_id",
+          "node_id",
+          "topic_id",
+          "title"
+        ],
+        "title": "ImportedBranchRef",
         "type": "object"
       },
       "Language": {
@@ -1676,7 +2355,8 @@
           "outline",
           "user",
           "prerequisite",
-          "question"
+          "question",
+          "import"
         ],
         "title": "NodeOrigin",
         "type": "string"
@@ -1881,6 +2561,48 @@
         "title": "NotesOut",
         "type": "object"
       },
+      "OnDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "pattern": "^[a-z0-9-]{1,40}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "draft",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "OnDraft",
+        "type": "object"
+      },
+      "OnNode": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "node",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "node_id"
+        ],
+        "title": "OnNode",
+        "type": "object"
+      },
       "OutlineStatus": {
         "enum": [
           "draft",
@@ -2050,6 +2772,75 @@
         "title": "QuickAskIn",
         "type": "object"
       },
+      "ReviewNodeOut": {
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "depth",
+          "position",
+          "title"
+        ],
+        "title": "ReviewNodeOut",
+        "type": "object"
+      },
+      "ReviewTopicOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewNodeOut"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "nodes"
+        ],
+        "title": "ReviewTopicOut",
+        "type": "object"
+      },
       "RunCreate": {
         "properties": {
           "token_budget": {
@@ -2191,6 +2982,24 @@
         ],
         "title": "RunStatus",
         "type": "string"
+      },
+      "Skipped": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "skip",
+              "unsorted"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Skipped",
+        "type": "object"
       },
       "Source": {
         "enum": [
@@ -3317,7 +4126,7 @@
         ]
       },
       "patch": {
-        "description": "`{conversation_ids}` narrows the selection (only while `parsed`; each id must have\nunprocessed turns, else 422); `{action: cancel}` cancels an unfinished run (409 if finished).",
+        "description": "`{conversation_ids}` narrows the selection (only while `parsed`; each id must have\nunprocessed turns, else 422). `{action: start, token_budget?}` starts segmenting (409 unless\n`parsed`, 422 `nothing_selected`). `{action: pause|resume|cancel}` and `{add_budget}` steer an\nunfinished run (409 once finished).",
         "operationId": "patch_import",
         "parameters": [
           {
@@ -3340,7 +4149,10 @@
                     "$ref": "#/components/schemas/ImportSelection"
                   },
                   {
-                    "$ref": "#/components/schemas/ImportAction"
+                    "$ref": "#/components/schemas/ImportStart"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImportControl"
                   }
                 ],
                 "title": "Body"
@@ -3377,6 +4189,553 @@
           }
         ],
         "summary": "Patch Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/apply": {
+      "post": {
+        "description": "Build what the review decided, in the worker: topics, nodes, imported branches, pending\ncards, advanced watermarks. 409 unless in review; 422 for an unknown project. A target deleted\nsince the review sends its segments back to review (`stats.stale`).",
+        "operationId": "apply_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/conversations/{conversation_id}/retry": {
+      "post": {
+        "description": "Segment a conversation whose segmenting gave up again; its segments land in unsorted.\n422 unless it failed in this import.",
+        "operationId": "retry_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Conversation",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/draft-nodes/{key}": {
+      "delete": {
+        "description": "The proposed node and everything under it go; their segments go back to unsorted.",
+        "operationId": "delete_draft_node",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Draft Node",
+        "tags": [
+          "imports"
+        ]
+      },
+      "put": {
+        "description": "Create or update a proposed node. 422 on an unknown topic or parent, a parent in another\ntopic, or a depth past the limit (three levels in a proposed topic,\n`BANYAN_OUTLINE_MAX_LEVELS` in an existing one).",
+        "operationId": "put_draft_node",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportDraftNodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDraftNodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Draft Node",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/drafts/{key}": {
+      "delete": {
+        "description": "The proposed topic and its proposed nodes go; their segments go back to unsorted.",
+        "operationId": "delete_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Draft",
+        "tags": [
+          "imports"
+        ]
+      },
+      "put": {
+        "description": "Create or rename a proposed topic.",
+        "operationId": "put_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Draft",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/review": {
+      "get": {
+        "description": "The proposed forest: every existing topic with its nodes, the proposed topics and nodes,\neach segment with its placement, and the conversations whose segmenting gave up.",
+        "operationId": "get_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Review",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/v1/imports/chats/{run_id}/segments/{segment_id}": {
+      "get": {
+        "description": "A segment's turns, for the preview.",
+        "operationId": "get_segment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSegmentTextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Segment",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "description": "Move the segment (\"Move to…\"): onto an existing node, a proposed node, skip or unsorted.\n422 when the node or proposed node does not exist.",
+        "operationId": "place_segment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "draft": "#/components/schemas/OnDraft",
+                    "node": "#/components/schemas/OnNode",
+                    "skip": "#/components/schemas/Skipped",
+                    "unsorted": "#/components/schemas/Skipped"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnNode"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OnDraft"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Skipped"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSegmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Place Segment",
         "tags": [
           "imports"
         ]

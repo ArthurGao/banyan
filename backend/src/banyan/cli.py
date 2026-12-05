@@ -133,8 +133,9 @@ def import_chats(file: Path) -> None:
         async with engine_scope(settings.database_url, schema=settings.db_schema) as engine:
             async with session_factory(engine)() as s:
                 run = await chat_imports.create_run(
-                    s, parsed, token_budget=settings.bulk_max_tokens
-                )
+                    s, parsed, token_budget=settings.bulk_max_tokens,
+                    group_batch=settings.chat_import_group_batch,
+                )  # fmt: skip
                 return str(run.id), run.stats
 
     try:

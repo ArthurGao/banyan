@@ -10,6 +10,7 @@ from sqlalchemy import update
 from banyan.llm import Role
 from banyan.llm.fakes import FakeLLM
 from banyan.models import Job, JobKind, JobStatus, NodeNotes, UsageLog
+from banyan.models.base import utcnow
 from banyan.services import notes
 from banyan.worker.context import WorkerContext
 from tests.conftest import NOT_FRESH, Sessions, explained_node, rows, run_next, worker_ctx
@@ -194,3 +195,58 @@ async def test_the_notes_follow_the_topic_instructions(
     assert await run_notes_job(worker_ctx(db, migrated_url, writer)) == "done"
     (call,) = writer.calls_of(Role.NOTES_UPDATE)
     assert "Notes in bullet points." in call.prompt
+
+
+async def test_imported_branches_feed_notes_without_closing(db: Sessions) -> None:
+    """A chat import's branch (design §15) is material as soon as it exists: its turns are the
+    learner's past study, not an open question."""
+    from banyan.models import Branch, Message
+    from banyan.services import chat_import_apply
+    from tests.integration.chat_import_seed import seed_review
+
+    review = await seed_review(db)
+    async with db() as s:
+        await chat_import_apply.request_apply(s, review.run.id, project_id=None)
+    async with db() as s:
+        await chat_import_apply.apply_run(s, review.run.id)
+    (branch,) = [b for b in await rows(db, Branch) if b.node_id == review.node.id]
+    assert branch.closed_at is None
+    (message,) = [m for m in await rows(db, Message) if m.branch_id == branch.id]
+    writer = FakeLLM({Role.NOTES_UPDATE: [notes_json()]})
+    assert await notes.update_notes(db, writer.client(), review.node.id) is True
+    (call,) = writer.calls_of(Role.NOTES_UPDATE)
+    assert "turn 2 text" in call.prompt and "turn 0 text" not in call.prompt
+    (stored,) = await rows(db, NodeNotes)
+    assert stored.incorporated["branches"] == {str(branch.id): str(message.id)}
+    assert await notes.update_notes(db, writer.client(), review.node.id) is False
+
+
+async def test_follow_ups_in_an_imported_branch_wait_like_any_question(db: Sessions) -> None:
+    """What was imported is material at once; what the learner asks there afterwards follows the
+    question-branch rule (design §15, chat-import spec §5.4): closed or marked good."""
+    from banyan.models import Branch, Message, MessageRole, MessageStatus, Source
+    from banyan.services import chat_import_apply
+    from tests.integration.chat_import_seed import seed_review
+
+    review = await seed_review(db)
+    async with db() as s:
+        await chat_import_apply.request_apply(s, review.run.id, project_id=None)
+    async with db() as s:
+        await chat_import_apply.apply_run(s, review.run.id)
+    (branch,) = [b for b in await rows(db, Branch) if b.node_id == review.node.id]
+    writer = FakeLLM({Role.NOTES_UPDATE: [notes_json(), notes_json()]})
+    assert await notes.update_notes(db, writer.client(), review.node.id) is True
+    async with db() as s, s.begin():
+        s.add(Message(
+            branch_id=branch.id, role=MessageRole.USER, status=MessageStatus.DONE,
+            content_md="follow-up question", path=[], citations=[],
+        ))  # fmt: skip
+        s.add(Message(
+            branch_id=branch.id, role=MessageRole.ASSISTANT, status=MessageStatus.DONE,
+            content_md="unchecked answer", source=Source.LLM, path=[], citations=[],
+        ))  # fmt: skip
+    assert await notes.update_notes(db, writer.client(), review.node.id) is False
+    async with db() as s, s.begin():
+        (await s.get_one(Branch, branch.id)).closed_at = utcnow()
+    assert await notes.update_notes(db, writer.client(), review.node.id) is True
+    assert "unchecked answer" in writer.calls_of(Role.NOTES_UPDATE)[-1].prompt

@@ -13,9 +13,18 @@ import type {
   ExportOut,
   FeedbackIn,
   HealthOut,
+  ImportApply,
+  ImportDraftIn,
+  ImportDraftNodeIn,
+  ImportDraftNodeOut,
+  ImportDraftOut,
+  ImportReviewOut,
   ImportRunOut,
+  ImportSegmentOut,
+  ImportSegmentTextOut,
   ImportSelection,
-  ImportAction,
+  ImportStart,
+  ImportControl,
   MemoryOut,
   MemoryPageOut,
   LlmChoiceIn,
@@ -139,8 +148,22 @@ export const api = {
     requestUpload<ImportRunOut>('POST', '/v1/imports/chats', file, /\.zip$/i.test(file.name) ? 'application/zip' : 'application/json'),
   chatImports: () => request<ImportRunOut[]>('GET', '/v1/imports/chats'),
   chatImport: (id: string) => request<ImportRunOut>('GET', `/v1/imports/chats/${id}`),
-  changeChatImport: (id: string, body: ImportSelection | ImportAction) =>
+  changeChatImport: (id: string, body: ImportSelection | ImportStart | ImportControl) =>
     request<ImportRunOut>('PATCH', `/v1/imports/chats/${id}`, body),
+  chatImportReview: (id: string) => request<ImportReviewOut>('GET', `/v1/imports/chats/${id}/review`),
+  chatImportSegment: (id: string, segmentId: string) =>
+    request<ImportSegmentTextOut>('GET', `/v1/imports/chats/${id}/segments/${segmentId}`),
+  placeSegment: (id: string, segmentId: string, placement: ImportPlacement) =>
+    request<ImportSegmentOut>('PATCH', `/v1/imports/chats/${id}/segments/${segmentId}`, placement),
+  putDraft: (id: string, key: string, body: ImportDraftIn) =>
+    request<ImportDraftOut>('PUT', `/v1/imports/chats/${id}/drafts/${key}`, body),
+  deleteDraft: (id: string, key: string) => request<undefined>('DELETE', `/v1/imports/chats/${id}/drafts/${key}`),
+  putDraftNode: (id: string, key: string, body: ImportDraftNodeIn) =>
+    request<ImportDraftNodeOut>('PUT', `/v1/imports/chats/${id}/draft-nodes/${key}`, body),
+  deleteDraftNode: (id: string, key: string) => request<undefined>('DELETE', `/v1/imports/chats/${id}/draft-nodes/${key}`),
+  retryConversation: (id: string, conversationId: string) =>
+    request<null>('POST', `/v1/imports/chats/${id}/conversations/${conversationId}/retry`),
+  applyChatImport: (id: string, body: ImportApply) => request<ImportRunOut>('POST', `/v1/imports/chats/${id}/apply`, body),
 
   previewDocument: (file: File, language: DocLanguage | null) =>
     postForm<DocumentPreview>('/v1/imports/document/preview', { file, language }),
@@ -149,6 +172,8 @@ export const api = {
 }
 
 export type DocLanguage = DocumentPreview['language']
+/** Where a chat import's segment goes (design §15). */
+export type ImportPlacement = NonNullable<ImportSegmentOut['placement']>
 
 /** A multipart form of the fields that are set (a null field is left out). */
 function postForm<T>(path: string, fields: Record<string, File | string | null>): Promise<T> {

@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 // The main flows of design §12 on the three viewports, against the real backend with fakes
@@ -270,4 +271,49 @@ test('chats are imported from an export: counted, narrowed, kept across a reload
   await page.getByRole('button', { name: 'Cancel import' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel import' }).click()
   await expect(page.getByLabel('Export file (zip or conversations.json)')).toBeVisible()
+})
+
+/** The fixture export with this viewport's own conversation ids: an applied import advances the
+ * watermarks, so the same export would be "unchanged" on the next viewport. */
+function ownExport(name: string, path: string): string {
+  const source = readFileSync(new URL('./fixtures/chatgpt-conversations.json', import.meta.url), 'utf8')
+  writeFileSync(path, source.replaceAll('"e2e-', `"${name}-e2e-`))
+  return path
+}
+
+test('chats become learning trees: segmented, grouped, reviewed, built', async ({ page }, info) => {
+  await page.goto('/import')
+  await page.getByLabel('Export file (zip or conversations.json)').setInputFiles(ownExport(info.project.name, info.outputPath('conversations.json')))
+  await expect(page.getByText('2 new', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Start' }).click()
+  // The fake model cuts each chat into one segment and groups both under one new topic.
+  await expect(page.locator('[data-import-status]')).toBeVisible()
+  const review = page.getByRole('tab', { name: 'Review' })
+  await expect(review).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 })
+  const topic = page.getByRole('region', { name: 'Imported chats' })
+  await expect(topic.getByTestId('segment')).toHaveCount(2)
+  await noHorizontalScroll(page)
+  await page.screenshot({ path: `test-results/chat-review-${info.project.name}.png`, fullPage: true })
+
+  // One segment back to Unsorted: it is not built.
+  await topic.getByTestId('segment').first().getByRole('button').click()
+  const preview = page.getByRole(info.project.name === 'tablet-landscape' ? 'complementary' : 'dialog', { name: 'Fake segment' })
+  await preview.getByRole('button', { name: 'Unsorted' }).click()
+  await expect(page.getByRole('region', { name: 'Unsorted' }).getByTestId('segment')).toHaveCount(1)
+  await expect(topic.getByTestId('segment')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Build trees' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Build trees' }).click()
+  await page.getByRole('link', { name: 'Open your topics' }).click({ timeout: 30_000 })
+  await page.getByRole('link', { name: /Imported chats/ }).first().click()
+  if (info.project.name === 'tablet-landscape') {
+    await expect(page.getByRole('tree').getByRole('link', { name: 'Fake segment' })).toBeVisible()
+  }
+  await page.getByRole('link', { name: /^1 Fake group/ }).first().click()
+  await page.getByRole('link', { name: /Fake segment/ }).last().click()
+  await expect(page).toHaveURL(/\/branches\//)
+  await expect(page.getByText(/Imported from ChatGPT/)).toBeVisible()
+  await expect(page.locator('article[data-message] [data-source="imported"]').first()).toHaveText('Imported · ChatGPT')
+  await noHorizontalScroll(page)
+  await page.screenshot({ path: `test-results/chat-branch-${info.project.name}.png`, fullPage: true })
 })

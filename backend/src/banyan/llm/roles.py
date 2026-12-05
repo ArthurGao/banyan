@@ -14,6 +14,8 @@ class Role(StrEnum):
     BRANCH_COMPRESS = "branch.compress"
     NOTES_UPDATE = "notes.update"
     KB_DRAFT_ENTRY = "kb.draft_entry"
+    IMPORT_SEGMENT = "import.segment"  # cut an imported conversation by topic, draft cards (§15)
+    IMPORT_GROUP = "import.group"  # place imported segments into topics and nodes (§15)
 
 
 # The answer loops get tools (kb_search, web_search, web_fetch) from B3/B4 on (design §7.2).
@@ -27,6 +29,8 @@ STRUCTURED_ROLES = frozenset(
         Role.NOTES_UPDATE,
         Role.KB_DRAFT_ENTRY,
         Role.BRANCH_COMPRESS,
+        Role.IMPORT_SEGMENT,
+        Role.IMPORT_GROUP,
     }
 )
 # Required at startup (design §7.2): each stage adds the roles it starts using.
@@ -43,3 +47,5 @@ REQUIRED_ROLES = frozenset(
         Role.BRANCH_COMPRESS,  # B6
     }
 )
+# Required only while chat import is on (BANYAN_CHAT_IMPORT_ENABLED, design §15).
+CHAT_IMPORT_ROLES = frozenset({Role.IMPORT_SEGMENT, Role.IMPORT_GROUP})

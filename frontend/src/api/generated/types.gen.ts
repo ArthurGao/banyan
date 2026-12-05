@@ -72,6 +72,10 @@ export type BranchCreate = {
 export type BranchDetail = {
     branch: BranchOut;
     /**
+     * An imported branch's chat (design §15)
+     */
+    import_origin?: ImportOriginOut | null;
+    /**
      * Messages
      *
      * Committed messages only (status done)
@@ -82,7 +86,7 @@ export type BranchDetail = {
 /**
  * BranchKind
  */
-export type BranchKind = 'main' | 'question';
+export type BranchKind = 'main' | 'question' | 'imported';
 
 /**
  * BranchOut
@@ -402,6 +406,20 @@ export type ExportOut = {
 export type ExportStatus = 'pending' | 'done' | 'failed';
 
 /**
+ * FailedConversationOut
+ */
+export type FailedConversationOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * Feedback
  */
 export type Feedback = 'none' | 'good' | 'wrong' | 'incomplete';
@@ -498,13 +516,29 @@ export type Highlight = {
 };
 
 /**
- * ImportAction
+ * ImportApply
  */
-export type ImportAction = {
+export type ImportApply = {
+    /**
+     * Project Id
+     *
+     * The project new topics go in
+     */
+    project_id?: string | null;
+};
+
+/**
+ * ImportControl
+ */
+export type ImportControl = {
     /**
      * Action
      */
-    action: 'cancel';
+    action?: 'pause' | 'resume' | 'cancel' | null;
+    /**
+     * Add Budget
+     */
+    add_budget?: number | null;
 };
 
 /**
@@ -544,6 +578,116 @@ export type ImportConversationOut = {
 };
 
 /**
+ * ImportDraftIn
+ */
+export type ImportDraftIn = {
+    /**
+     * Goal
+     */
+    goal?: string;
+    language: Language;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ImportDraftNodeIn
+ */
+export type ImportDraftNodeIn = {
+    /**
+     * Draft Topic Key
+     */
+    draft_topic_key?: string | null;
+    /**
+     * Parent Key
+     */
+    parent_key?: string | null;
+    /**
+     * Parent Node Id
+     */
+    parent_node_id?: string | null;
+    /**
+     * Position
+     */
+    position?: number;
+    /**
+     * Summary
+     */
+    summary?: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Topic Id
+     */
+    topic_id?: string | null;
+};
+
+/**
+ * ImportDraftNodeOut
+ */
+export type ImportDraftNodeOut = {
+    /**
+     * Depth
+     */
+    depth: number;
+    /**
+     * Draft Topic Key
+     */
+    draft_topic_key: string | null;
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Parent Key
+     */
+    parent_key: string | null;
+    /**
+     * Parent Node Id
+     */
+    parent_node_id: string | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Topic Id
+     */
+    topic_id: string | null;
+};
+
+/**
+ * ImportDraftOut
+ */
+export type ImportDraftOut = {
+    /**
+     * Goal
+     */
+    goal: string;
+    /**
+     * Key
+     */
+    key: string;
+    language: Language;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * ImportEstimate
  */
 export type ImportEstimate = {
@@ -554,9 +698,70 @@ export type ImportEstimate = {
      */
     basis: 'chars';
     /**
+     * Grouping
+     *
+     * Of `tokens`, grouping's share (by batch)
+     */
+    grouping?: number;
+    /**
      * Tokens
      */
     tokens: number;
+};
+
+/**
+ * ImportOriginOut
+ *
+ * Where an imported branch came from (design §15).
+ */
+export type ImportOriginOut = {
+    /**
+     * Conversation Title
+     */
+    conversation_title: string;
+    /**
+     * Others
+     *
+     * Other branches cut from the same chat
+     */
+    others: Array<ImportedBranchRef>;
+    provider: ImportProvider;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+};
+
+/**
+ * ImportProgressOut
+ */
+export type ImportProgressOut = {
+    /**
+     * Batches
+     *
+     * Grouping batches, 0 until grouping starts
+     */
+    batches: number;
+    /**
+     * Conversations
+     */
+    conversations: number;
+    /**
+     * Failed
+     *
+     * Conversations whose segmenting gave up
+     */
+    failed: number;
+    /**
+     * Grouped
+     */
+    grouped: number;
+    /**
+     * Segmented
+     *
+     * Conversations cut into segments
+     */
+    segmented: number;
 };
 
 /**
@@ -565,6 +770,52 @@ export type ImportEstimate = {
  * Where an imported conversation came from (design §15).
  */
 export type ImportProvider = 'claude' | 'chatgpt';
+
+/**
+ * ImportReviewOut
+ */
+export type ImportReviewOut = {
+    /**
+     * Apply Failed
+     *
+     * The last apply gave up; nothing of it was built
+     */
+    apply_failed: boolean;
+    /**
+     * Draft Nodes
+     */
+    draft_nodes: Array<ImportDraftNodeOut>;
+    /**
+     * Drafts
+     */
+    drafts: Array<ImportDraftOut>;
+    /**
+     * Failed Conversations
+     */
+    failed_conversations: Array<FailedConversationOut>;
+    /**
+     * Retrying
+     *
+     * Retried conversations being segmented again; Build waits for them
+     */
+    retrying: Array<FailedConversationOut>;
+    /**
+     * Segments
+     */
+    segments: Array<ImportSegmentOut>;
+    /**
+     * Stale
+     *
+     * Segments the last apply sent back to unsorted: target deleted
+     */
+    stale: number;
+    /**
+     * Topics
+     *
+     * Every existing topic, for the picker
+     */
+    topics: Array<ReviewTopicOut>;
+};
 
 /**
  * ImportRunOut
@@ -597,6 +848,10 @@ export type ImportRunOut = {
      * Id
      */
     id: string;
+    /**
+     * Absent in the list
+     */
+    progress?: ImportProgressOut | null;
     provider: ImportProvider;
     stats: ImportStats;
     status: ImportRunStatus;
@@ -604,6 +859,12 @@ export type ImportRunOut = {
      * Token Budget
      */
     token_budget: number;
+    /**
+     * Tokens Used
+     *
+     * Absent in the list of runs
+     */
+    tokens_used?: number | null;
 };
 
 /**
@@ -614,6 +875,87 @@ export type ImportRunOut = {
 export type ImportRunStatus = 'parsed' | 'segmenting' | 'grouping' | 'review' | 'applying' | 'done' | 'cancelled' | 'paused' | 'budget_exhausted' | 'failed';
 
 /**
+ * ImportSegmentOut
+ */
+export type ImportSegmentOut = {
+    /**
+     * Card Count
+     */
+    card_count: number;
+    /**
+     * Conversation Id
+     */
+    conversation_id: string;
+    /**
+     * Conversation Title
+     */
+    conversation_title: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Learning
+     */
+    learning: boolean;
+    /**
+     * Placement
+     *
+     * None until grouped
+     */
+    placement: ({
+        kind: 'node';
+    } & OnNode) | ({
+        kind: 'draft';
+    } & OnDraft) | ({
+        kind: 'skip' | 'unsorted';
+    } & Skipped) | null;
+    /**
+     * Segment Failed
+     */
+    segment_failed: boolean;
+    /**
+     * Seq
+     */
+    seq: number;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Turns
+     *
+     * First and last turn, 0-based, inclusive
+     */
+    turns: [
+        number,
+        number
+    ];
+};
+
+/**
+ * ImportSegmentTextOut
+ */
+export type ImportSegmentTextOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Turns
+     */
+    turns: Array<ImportTurnOut>;
+};
+
+/**
  * ImportSelection
  */
 export type ImportSelection = {
@@ -621,6 +963,20 @@ export type ImportSelection = {
      * Conversation Ids
      */
     conversation_ids: Array<string>;
+};
+
+/**
+ * ImportStart
+ */
+export type ImportStart = {
+    /**
+     * Action
+     */
+    action: 'start';
+    /**
+     * Token Budget
+     */
+    token_budget?: number | null;
 };
 
 /**
@@ -657,6 +1013,46 @@ export type ImportStats = {
      * Unparseable
      */
     unparseable: Array<UnparseableOut>;
+};
+
+/**
+ * ImportTurnOut
+ */
+export type ImportTurnOut = {
+    /**
+     * Content Md
+     */
+    content_md: string;
+    /**
+     * Created At
+     */
+    created_at: string | null;
+    /**
+     * Role
+     */
+    role: string;
+};
+
+/**
+ * ImportedBranchRef
+ */
+export type ImportedBranchRef = {
+    /**
+     * Branch Id
+     */
+    branch_id: string;
+    /**
+     * Node Id
+     */
+    node_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Topic Id
+     */
+    topic_id: string;
 };
 
 /**
@@ -962,7 +1358,7 @@ export type NodeMove = {
 /**
  * NodeOrigin
  */
-export type NodeOrigin = 'outline' | 'user' | 'prerequisite' | 'question';
+export type NodeOrigin = 'outline' | 'user' | 'prerequisite' | 'question' | 'import';
 
 /**
  * NodeOut
@@ -1061,6 +1457,34 @@ export type NotesOut = {
      * 0: no notes yet
      */
     version: number;
+};
+
+/**
+ * OnDraft
+ */
+export type OnDraft = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Kind
+     */
+    kind: 'draft';
+};
+
+/**
+ * OnNode
+ */
+export type OnNode = {
+    /**
+     * Kind
+     */
+    kind: 'node';
+    /**
+     * Node Id
+     */
+    node_id: string;
 };
 
 /**
@@ -1183,6 +1607,50 @@ export type QuickAskIn = {
 };
 
 /**
+ * ReviewNodeOut
+ */
+export type ReviewNodeOut = {
+    /**
+     * Depth
+     */
+    depth: number;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Parent Id
+     */
+    parent_id: string | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ReviewTopicOut
+ */
+export type ReviewTopicOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Nodes
+     */
+    nodes: Array<ReviewNodeOut>;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * RunCreate
  */
 export type RunCreate = {
@@ -1260,6 +1728,16 @@ export type RunPatch = {
  * RunStatus
  */
 export type RunStatus = 'running' | 'paused' | 'budget_exhausted' | 'cancelled' | 'done';
+
+/**
+ * Skipped
+ */
+export type Skipped = {
+    /**
+     * Kind
+     */
+    kind: 'skip' | 'unsorted';
+};
 
 /**
  * Source
@@ -1882,7 +2360,7 @@ export type PatchImportData = {
     /**
      * Body
      */
-    body: ImportSelection | ImportAction;
+    body: ImportSelection | ImportStart | ImportControl;
     path: {
         /**
          * Run Id
@@ -1910,6 +2388,311 @@ export type PatchImportResponses = {
 };
 
 export type PatchImportResponse = PatchImportResponses[keyof PatchImportResponses];
+
+export type ApplyImportData = {
+    body: ImportApply;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/apply';
+};
+
+export type ApplyImportErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ApplyImportError = ApplyImportErrors[keyof ApplyImportErrors];
+
+export type ApplyImportResponses = {
+    /**
+     * Successful Response
+     */
+    202: ImportRunOut;
+};
+
+export type ApplyImportResponse = ApplyImportResponses[keyof ApplyImportResponses];
+
+export type RetryConversationData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/conversations/{conversation_id}/retry';
+};
+
+export type RetryConversationErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RetryConversationError = RetryConversationErrors[keyof RetryConversationErrors];
+
+export type RetryConversationResponses = {
+    /**
+     * Successful Response
+     */
+    202: unknown;
+};
+
+export type DeleteDraftNodeData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/draft-nodes/{key}';
+};
+
+export type DeleteDraftNodeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteDraftNodeError = DeleteDraftNodeErrors[keyof DeleteDraftNodeErrors];
+
+export type DeleteDraftNodeResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteDraftNodeResponse = DeleteDraftNodeResponses[keyof DeleteDraftNodeResponses];
+
+export type PutDraftNodeData = {
+    body: ImportDraftNodeIn;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/draft-nodes/{key}';
+};
+
+export type PutDraftNodeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PutDraftNodeError = PutDraftNodeErrors[keyof PutDraftNodeErrors];
+
+export type PutDraftNodeResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportDraftNodeOut;
+};
+
+export type PutDraftNodeResponse = PutDraftNodeResponses[keyof PutDraftNodeResponses];
+
+export type DeleteDraftData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/drafts/{key}';
+};
+
+export type DeleteDraftErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteDraftError = DeleteDraftErrors[keyof DeleteDraftErrors];
+
+export type DeleteDraftResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteDraftResponse = DeleteDraftResponses[keyof DeleteDraftResponses];
+
+export type PutDraftData = {
+    body: ImportDraftIn;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/drafts/{key}';
+};
+
+export type PutDraftErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PutDraftError = PutDraftErrors[keyof PutDraftErrors];
+
+export type PutDraftResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportDraftOut;
+};
+
+export type PutDraftResponse = PutDraftResponses[keyof PutDraftResponses];
+
+export type GetReviewData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/review';
+};
+
+export type GetReviewErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetReviewError = GetReviewErrors[keyof GetReviewErrors];
+
+export type GetReviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportReviewOut;
+};
+
+export type GetReviewResponse = GetReviewResponses[keyof GetReviewResponses];
+
+export type GetSegmentData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Segment Id
+         */
+        segment_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/segments/{segment_id}';
+};
+
+export type GetSegmentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetSegmentError = GetSegmentErrors[keyof GetSegmentErrors];
+
+export type GetSegmentResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportSegmentTextOut;
+};
+
+export type GetSegmentResponse = GetSegmentResponses[keyof GetSegmentResponses];
+
+export type PlaceSegmentData = {
+    /**
+     * Body
+     */
+    body: ({
+        kind: 'node';
+    } & OnNode) | ({
+        kind: 'draft';
+    } & OnDraft) | ({
+        kind: 'skip' | 'unsorted';
+    } & Skipped);
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Segment Id
+         */
+        segment_id: string;
+    };
+    query?: never;
+    url: '/v1/imports/chats/{run_id}/segments/{segment_id}';
+};
+
+export type PlaceSegmentErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PlaceSegmentError = PlaceSegmentErrors[keyof PlaceSegmentErrors];
+
+export type PlaceSegmentResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportSegmentOut;
+};
+
+export type PlaceSegmentResponse = PlaceSegmentResponses[keyof PlaceSegmentResponses];
 
 export type ImportDocumentData = {
     body: BodyImportDocument;

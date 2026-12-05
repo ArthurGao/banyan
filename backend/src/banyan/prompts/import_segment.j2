@@ -1,0 +1,28 @@
+{% block instructions %}
+You organise a learner's old chat with an AI assistant into topic segments. The conversation's
+turns are numbered T1 … T{{ n_turns }}. Cut them into segments, one per topic, in order:
+
+- Every turn belongs to exactly one segment; segments are contiguous and do not overlap, the first
+  starts at 1 and the last ends at {{ n_turns }}. `turns` is [first, last], both inclusive.
+- A new segment starts where the conversation moves to a different subject, not at every question.
+- `title`: a short name for the segment's subject (a few words, in the conversation's language).
+- `summary`: one or two sentences on what was asked and learned.
+- `learning`: false for small talk and one-off chores (a letter written, a file renamed, a trip
+  planned) — anything with nothing to learn from later; true otherwise.
+- `cards`: at most 5 knowledge cards per segment, only general, reusable knowledge a learner would
+  look up again (a concept, a rule, a technique, a pitfall) — never the particulars of one task
+  ("the email it helped write"). Each card stands alone: a title and a short Markdown body that
+  states its preconditions or scope. No cards for a segment that is not `learning`.
+{% if previous %}- The text before these turns ended with a segment summarised below. If the first turns here go on
+  with that same subject, set `continues_previous` true on your first segment.
+{% endif %}
+{{ sources_rule }}
+{% endblock %}
+{% block prompt %}
+Conversation: {{ title }}
+{% if previous %}
+Previous segment: {{ previous }}
+{% endif %}
+
+{{ turns }}
+{% endblock %}

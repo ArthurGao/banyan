@@ -123,6 +123,7 @@ def add_usage(s: AsyncSession, usage: UsageCollector, *, detached: bool = False)
                 output_tokens=r.output_tokens,
                 path_kind=r.context.path_kind,
                 generation_run_id=r.context.generation_run_id,
+                import_run_id=r.context.import_run_id,
                 ok=r.ok,
                 error_kind=ErrorKind(r.error_kind) if r.error_kind else None,
                 latency_ms=r.latency_ms,

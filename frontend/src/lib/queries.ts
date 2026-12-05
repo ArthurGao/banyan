@@ -1,7 +1,7 @@
 // Query keys, hooks and the refreshes that follow a change: server state lives in TanStack Query
 // (frontend/AGENTS.md rule 1). Each domain event refreshes what it touches, in one place.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { MessageOut, TopicDetail } from '@/api/generated'
+import type { ImportRunOut, MessageOut, TopicDetail } from '@/api/generated'
 import { api } from '@/api/endpoints'
 import { readingOrder } from '@/lib/outline'
 
@@ -22,6 +22,8 @@ export const keys = {
   llmChoice: ['settings', 'llm'] as const,
   chatImports: ['chat-imports'] as const,
   chatImport: (id: string) => ['chat-imports', id] as const,
+  chatImportReview: (id: string) => ['chat-imports', id, 'review'] as const,
+  chatImportSegment: (id: string, segmentId: string) => ['chat-imports', id, 'segments', segmentId] as const,
 }
 
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: api.topics })
@@ -102,3 +104,13 @@ export function refreshAfterAnswer(qc: QueryClient, at: { topicId?: string; node
 /** After a topic or its outline changed: the topic and the topic list. */
 export const refreshTopic = (qc: QueryClient, topicId: string) =>
   Promise.all([qc.invalidateQueries({ queryKey: keys.topic(topicId) }), qc.invalidateQueries({ queryKey: keys.topics })])
+
+/** After a chat import changed: the run as the server returned it, and the list of imports
+ * refreshed (only the list: the run's review and segments are not refetched). */
+export function useSettleChatImport() {
+  const qc = useQueryClient()
+  return (run: ImportRunOut) => {
+    qc.setQueryData(keys.chatImport(run.id), run)
+    void qc.invalidateQueries({ queryKey: keys.chatImports, exact: true })
+  }
+}

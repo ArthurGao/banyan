@@ -59,3 +59,21 @@ test('an explanation a background job is writing shows as in progress', async ()
     'The explanation is being generated in the background and appears when ready.',
   )
 })
+
+test('imported branches are listed with the questions', async () => {
+  const node = NODES.find((n) => n.id === 'n1')
+  const b = (id: string, title: string, kind: string) => ({ id, node_id: 'n1', title, kind, created_at: '2026-11-01T00:00:00Z', closed_at: null })
+  mockApi({
+    'GET /v1/nodes/n1': () => json({ node, explanation: null, explanation_status: 'failed', branches: [b('b1', 'Why pods?', 'question'), b('b2', 'From my chat', 'imported'), b('b3', 'main', 'main')] }),
+  })
+  renderWithApp(
+    <Routes>
+      <Route path="/topics/:topicId" element={<Outlet context={context} />}>
+        <Route path="nodes/:nodeId" element={<NodePage />} />
+      </Route>
+    </Routes>,
+    '/topics/t1/nodes/n1',
+  )
+  expect(await screen.findByRole('link', { name: /From my chat/ })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Why pods\?/ })).toBeInTheDocument()
+})

@@ -1,6 +1,6 @@
-// Chat import (design §15), stage I1: upload a Claude.ai / ChatGPT export, see what is new since the
-// last import with a token estimate, narrow the selection or cancel. Segmenting, review and knowledge
-// cards arrive in I2 / I3; the page is behind `chat_import_enabled` until then.
+// Chat import (design §15): upload a Claude.ai / ChatGPT export, see what is new since the last import
+// with a token estimate, narrow the selection, start it with a budget and follow its progress, then
+// review what it proposes. Knowledge cards arrive in I3; the page is behind `chat_import_enabled`.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,10 +12,13 @@ import { QueryError, QueryLoading } from '@/components/QueryState'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ImportProgress } from '@/features/import/ImportProgress'
+import { ReviewTab } from '@/features/import/ReviewTab'
 import { errorMessage, isConflict, toastError } from '@/lib/errors'
 import { useFormatDay, useFormatNumber } from '@/lib/format'
 import { IMPORT_STATES } from '@/lib/enums'
-import { keys } from '@/lib/queries'
+import { keys, useSettleChatImport } from '@/lib/queries'
 
 
 export function ImportPage() {
@@ -44,19 +47,10 @@ export function ImportPage() {
   )
 }
 
-/** After an upload or a change: the run as the server returned it, and the list refreshed. */
-function useSettle() {
-  const qc = useQueryClient()
-  return (run: ImportRunOut) => {
-    qc.setQueryData(keys.chatImport(run.id), run)
-    void qc.invalidateQueries({ queryKey: keys.chatImports })
-  }
-}
-
 function Upload({ onDone }: { onDone: (runId: string) => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const settle = useSettle()
+  const settle = useSettleChatImport()
   const upload = useMutation({
     mutationFn: api.uploadChats,
     onSuccess: (run) => {
@@ -65,7 +59,7 @@ function Upload({ onDone }: { onDone: (runId: string) => void }) {
     },
     // Another import is unfinished (another tab, the CLI): the refreshed list opens it here.
     onError: (e) => {
-      if (isConflict(e)) void qc.invalidateQueries({ queryKey: keys.chatImports })
+      if (isConflict(e)) void qc.invalidateQueries({ queryKey: keys.chatImports, exact: true })
     },
   })
   return (
@@ -93,24 +87,43 @@ function Upload({ onDone }: { onDone: (runId: string) => void }) {
   )
 }
 
+const POLLED: ImportRunOut['status'][] = ['segmenting', 'grouping', 'applying']
+const REVIEWABLE: ImportRunOut['status'][] = ['review', 'applying', 'done']
+
 function RunView({ runId, onClosed, onUpload }: { runId: string; onClosed: () => void; onUpload: (id: string) => void }) {
   const { t } = useTranslation()
-  const run = useQuery({ queryKey: keys.chatImport(runId), queryFn: () => api.chatImport(runId) })
+  const run = useQuery({
+    queryKey: keys.chatImport(runId),
+    queryFn: () => api.chatImport(runId),
+    refetchInterval: (q) => (POLLED.includes(q.state.data?.status ?? 'parsed') ? 2000 : false),
+  })
+  const [tab, setTab] = useState<string | null>(null)
   if (run.isPending) return <QueryLoading />
   if (run.error) return <QueryError error={run.error} onRetry={() => void run.refetch()} />
   const data = run.data
+  const reviewable = REVIEWABLE.includes(data.status)
+  const current = reviewable ? (tab ?? 'review') : 'upload'
   return (
-    <div className="flex flex-col gap-6">
-      <Summary run={data} />
-      {data.status === 'parsed' ? (
-        <Selection run={data} onCancelled={onClosed} />
-      ) : (
-        <>
-          <p className="text-sm">{t(`chatImport.status.${data.status}`)}</p>
-          <Upload onDone={onUpload} />
-        </>
-      )}
-    </div>
+    <Tabs value={current} onValueChange={setTab}>
+      <TabsList>
+        <TabsTrigger value="upload">{t('chatImport.tabs.upload')}</TabsTrigger>
+        <TabsTrigger value="review" disabled={!reviewable}>{t('chatImport.tabs.review')}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="upload" className="flex flex-col gap-6">
+        <Summary run={data} />
+        {data.status === 'parsed' ? (
+          <Selection run={data} onCancelled={onClosed} />
+        ) : data.finished ? (
+          <>
+            <p className="text-sm">{t(`chatImport.status.${data.status}`)}</p>
+            <Upload onDone={onUpload} />
+          </>
+        ) : (
+          <ImportProgress run={data} />
+        )}
+      </TabsContent>
+      <TabsContent value="review">{reviewable && <ReviewTab run={data} />}</TabsContent>
+    </Tabs>
   )
 }
 
@@ -140,13 +153,19 @@ function Summary({ run }: { run: ImportRunOut }) {
 
 function Selection({ run, onCancelled }: { run: ImportRunOut; onCancelled: () => void }) {
   const { t } = useTranslation()
-  const settle = useSettle()
+  const settle = useSettleChatImport()
   const conversations = run.conversations ?? []
   const [chosen, setChosen] = useState(() => new Set(run.conversation_ids))
   const [confirming, setConfirming] = useState(false)
+  const [budget, setBudget] = useState(String(run.token_budget))
   const changed = chosen.size !== run.conversation_ids.length || run.conversation_ids.some((id) => !chosen.has(id))
   const save = useMutation({
     mutationFn: () => api.changeChatImport(run.id, { conversation_ids: [...chosen] }),
+    onSuccess: settle,
+    onError: toastError,
+  })
+  const start = useMutation({
+    mutationFn: () => api.changeChatImport(run.id, { action: 'start', token_budget: Number(budget) }),
     onSuccess: settle,
     onError: toastError,
   })
@@ -175,8 +194,21 @@ function Selection({ run, onCancelled }: { run: ImportRunOut; onCancelled: () =>
           <Row key={c.id} conversation={c} checked={chosen.has(c.id)} onToggle={toggle} />
         ))}
       </ul>
+      <label className="flex max-w-xs flex-col gap-2 text-sm font-medium">
+        {t('chatImport.budget')}
+        <Input type="number" inputMode="numeric" min={1} value={budget} onChange={(e) => { setBudget(e.target.value) }} />
+      </label>
       <div className="flex flex-wrap gap-3">
         <Button
+          disabled={changed || run.conversation_ids.length === 0 || !(Number(budget) > 0) || start.isPending}
+          onClick={() => {
+            start.mutate()
+          }}
+        >
+          {t('chatImport.start')}
+        </Button>
+        <Button
+          variant="outline"
           disabled={!changed || save.isPending}
           onClick={() => {
             save.mutate()

@@ -214,9 +214,22 @@ import_runs                           -- 一次上传 = 一个 run（§15；I1�
   items jsonb                         -- 上传时每段对话的分类：[{id, state, pending_turns, pending_chars}]，读时不再加载 turns
   token_budget int, estimate jsonb, stats jsonb
 
--- I2 / I3 再加：import_segments、import_drafts、import_draft_nodes、import_cards；nodes.origin `import`、
--- branches.kind `imported` + import_segment_id、usage_log.import_run_id、jobs.kind import_segment|import_group|import_apply
--- （字段见 docs/superpowers/specs/2026-12-03-chat-import-design.md §5.2）
+-- I2（迁移 0015，两种方言）：
+import_segments                       -- 一段对话在一次 run 里切出的一个话题段
+  run_id, conversation_id, seq（唯一 run+conversation+seq）, turn_from, turn_to（0 起、含两端）
+  title, summary, learning bool, segment_failed bool（模型两次都切不对，整段对话成一段）
+  placement jsonb|null                -- null 待归组；{kind: node, node_id} | {kind: draft, key} | {kind: skip} | {kind: unsorted}
+                                      -- 存 SQL NULL 而不是 JSON null（NullableJson），归组按 IS NULL 取
+  branch_id (nullable)                -- apply 后建出的支线
+import_drafts                         -- 提议的新主题：run_id, key（唯一 run+key）, title, goal, language
+import_draft_nodes                    -- 提议的新节点：run_id, key, draft_topic_key | topic_id（二选一，CHECK），
+                                      -- parent_key | parent_node_id（至多一个，CHECK）, title, summary, position；
+                                      -- topic_id / parent_node_id 级联删除：已有主题或节点删掉后它随之消失
+import_cards                          -- 段里提取的知识卡片：segment_id（级联）, topic_id / node_id（apply 后填）,
+                                      -- title, content_md, status (draft|pending|accepted|rejected|proposed|failed), edited, proposed_entry_id
+nodes.origin 加 `import`；branches.kind 加 `imported` + import_segment_id；usage_log.import_run_id（部分索引）；
+jobs.kind 加 import_segment | import_group | import_apply
+-- I3 再加：卡片审核与 kb_propose（docs/superpowers/specs/2026-12-03-chat-import-design.md §5.2）
 ```
 
 一致性规则：
@@ -665,7 +678,15 @@ steward 的 MCP 已可用（工具 `remember`、`recall`、`forget`、`suggest_k
 | POST | `/imports/chats` | 导入历史对话（§15，I1）：请求体就是文件（`application/zip` 或 `application/json`，不是 multipart），解析、存 `import_conversations`、建 `import_run(parsed)`；返回统计、估算与对话列表。超过 `BANYAN_CHAT_IMPORT_MAX_UPLOAD_BYTES` 413；不是导出 422 `unsupported_export`；已有未结束的 run 409 `import_active` |
 | GET | `/imports/chats` | 历次导入（新的在前） |
 | GET | `/imports/chats/{run_id}` | 状态、估算、统计、对话列表 |
-| PATCH | `/imports/chats/{run_id}` | I1：`{conversation_ids}`（仅 parsed）、`{action: cancel}`；I2 加 `start|pause|resume`、`add_budget`。I2 / I3 的审阅、建树、卡片接口见 §15。`BANYAN_CHAT_IMPORT_ENABLED=false` 时 `/imports/chats*` 全部 404 |
+| PATCH | `/imports/chats/{run_id}` | `{conversation_ids}`（仅 parsed）；`{action: start, token_budget?}`（仅 parsed，没选中 422 `nothing_selected`）；`{action: pause|resume|cancel}`、`{add_budget}`（结束后 409）。返回带 `tokens_used` 与 `progress`（切段 / 失败 / 归组批次）。`BANYAN_CHAT_IMPORT_ENABLED=false` 时 `/imports/chats*` 全部 404 |
+| GET | `/imports/chats/{run_id}/review` | 审阅（I2）：全部已有主题及其节点、提议的主题与节点（带 depth）、每段的位置与卡片数、切段失败的对话、`retrying`（重试中、正在重新切段的对话；建树要等它们）、`stale`（上次 apply 因目标被删退回未归类的段数）、`apply_failed`（上次建树失败、什么都没建） |
+| GET | `/imports/chats/{run_id}/segments/{segment_id}` | 段的原文轮次（预览） |
+| PATCH | `/imports/chats/{run_id}/segments/{segment_id}` | 移动段：`{kind: node, node_id}` / `{kind: draft, key}` / `{kind: skip}` / `{kind: unsorted}`；目标不存在 422。以下改动都只在 `review` 时可以，否则 409 |
+| PUT / DELETE | `/imports/chats/{run_id}/drafts/{key}` | 新建或改名提议的主题；删除时它的节点一并删除、段回到未归类 |
+| PUT / DELETE | `/imports/chats/{run_id}/draft-nodes/{key}` | 新建或改名提议的节点（父节点不在同一主题、层级超限、父节点是自己的后代 422）；删除时连同子树，段回到未归类 |
+| POST | `/imports/chats/{run_id}/conversations/{conversation_id}/retry` | 202；重新切段一个失败的对话，新段进未归类 |
+| POST | `/imports/chats/{run_id}/apply` | 202；`{project_id?}`（项目不存在 422）；worker 在一个事务里建主题 / 节点 / `imported` 支线 / 消息、卡片转 pending、推进水位，run `done`；目标已被删则退回 `review` 并记 `stale`；还有重试中的对话 409；apply 任务 dead 时回 `review` 并记 `apply_failed` |
+| GET | `/branches/{id}` | （补充）导入的支线带 `import_origin`：来源、原对话标题与开始时间、同一对话切出的其他支线 |
 | GET | `/health` | 分层健康检查（见下） |
 
 `/health` 返回 `{status: ok|degraded|down, checks: {db, steward, search, roles: {<role>: ok|unreachable}, aicli}}}`。`aicli`（A4）是
@@ -747,7 +768,7 @@ error     {code, message}
 - 节点页：讲解在上，支线列表在下；“在此提问”直接建支线。
 - 消息：来源徽章（KB / 模型 / 联网 / 混合 / 导入 · 文件名）、引用列表、反馈按钮（导入的讲解没有反馈按钮）；流式输出时状态行显示当前步骤。
 - 新主题：对话框式入口（课题 → 固定澄清问题 → 大纲 → 编辑确认 → 选择讲解生成方式）；“全部生成”先显示估算再确认。有 project 时最后一步可选所属 project。
-- 导入历史对话（§15）：顶栏菜单“导入对话”（`chat_import_enabled` 时才有）。I1：选 zip / json 上传 → 来源与新增 / 有新轮次 / 有改动 / 未变的统计、token 估算、可勾选的对话列表、无法解析的列表；取消导入。I2 加审阅分组，I3 加知识卡片。
+- 导入历史对话（§15）：顶栏菜单“导入对话”（`chat_import_enabled` 时才有）。I1：选 zip / json 上传 → 来源与新增 / 有新轮次 / 有改动 / 未变的统计、token 估算、可勾选的对话列表、无法解析的列表；取消导入。I2：预算与开始、进度（暂停 / 继续 / 追加预算 / 取消）、“审阅”页签——提议的主题与节点（改名、加子节点、删除）、每段的预览与“移到…”选择器（所有屏幕尺寸都用选择器，owner 2026-12-05）、未归类、跳过、切段失败的对话可重试，“建树”后打开主题；导入的支线在节点页与大纲里和提问支线并列，支线页头写来源对话、日期和同一对话的其他片段，来源徽章“导入 · ChatGPT / Claude”。I3 加知识卡片。
 - 导入文档（2026-12-05）：主题列表“新建主题”旁与 project 菜单里的“导入文档”，对话框内选文件 → 预览树与警告（双语时选语言）→ 导入后跳到第一个节点。
 - 主题列表（2026-12-03）：有 project 时按 project 分组（按创建时间），不在任何 project 里的主题排在最后的“未分组”；没有 project 时仍是一个平铺列表。每组的菜单：在此新建主题、重命名、删除（确认框说明主题保留）。主题设置页可改所属 project。
 - 全部生成进度：主题页顶部进度条（已完成 / 总数、已用 token / 预算），暂停、继续、取消、追加预算；大纲树中节点显示“生成中 / 失败（可重试）”。
@@ -1218,8 +1239,14 @@ I1 收尾（2026-12-05）：后端 PG / SQLite 各 815 通过，ruff / format / 
 - Codex：(1) High，绕过 ORM 可以写入 `status=parsed, active=NULL`，唯一索引就漏掉了它 → 加 CHECK `ck_import_runs_active_matches_status`，先写原始 SQL 测试看到失败再修；(2) Claude 导出里形状不对的字段（如 `attachments: 7`）让整个文件失败 → 只把这段对话列为无法解析，先红后绿；(3) zip 只认 `conversations(-数字).json` → 按文件名认 `conversations*.json`，与清单一致，先红后绿；(4) 409 测试没证明打开的是那个 run → run-9 给了不同的统计，断言它的摘要。其中"URL 必须带上 run id"一点没采纳：页面会直接打开列表里未结束的那个 run，地址栏带不带 id 不改变行为。
 
 **I2 切段、归组、审阅、建树**
-- [ ] 两个 role 与 prompts、`import_segment` / `import_group` / `import_apply` 任务、估算与预算、审阅页、apply
-- [ ] 验收（FakeLLM）：切段覆盖校验与失败降级；归组的编号映射与未知编号；第二批看得到第一批的草稿；预算耗尽停住、追加后继续；apply 一个事务建出主题 / 节点 / 支线 / 消息且 provenance、`source=imported` 正确；重复 apply 不重复建；放置到已删节点回到未归类；e2e 上传 → 审阅 → 建树 → 大纲里看到支线（三个视口）；`-m llm` 用 owner 的一小份真实导出看分组是否合理
+- [x] 两个 role 与 prompts、`import_segment` / `import_group` / `import_apply` 任务、估算与预算、审阅页、apply（2026-12-05，计划 `docs/superpowers/plans/2026-12-05-import-i2.md`）
+- [ ] 验收（FakeLLM 部分全部通过，2026-12-05；只差 `-m llm`，等 owner 的一小份真实导出）：切段覆盖校验与失败降级；归组的编号映射与未知编号；第二批看得到第一批的草稿；预算耗尽停住、追加后继续；apply 一个事务建出主题 / 节点 / 支线 / 消息且 provenance、`source=imported` 正确；重复 apply 不重复建；放置到已删节点回到未归类；e2e 上传 → 审阅 → 建树 → 大纲里看到支线（三个视口）；`-m llm` 用 owner 的一小份真实导出看分组是否合理
+
+收尾记录（I2，2026-12-05）：
+- 整支线评审（全新上下文）找到 6 个 Important，全部先写失败测试再修：(1) 最后一个切段 / 归组任务运行时暂停，恢复后 run 永远卡住 → 暂停中的 run 也交给归组，归组任务在暂停时等待而不是结束；(2) `import_group` / `import_apply` 任务 dead 后 run 卡在 grouping / applying → 归组 dead 时未放置的段进未归类、run 进 review，apply dead 时回 review 并在审阅页说明（`apply_failed`）；(3) 重试的对话还在切段时可以建树，那段对话的轮次会被跳过却推进水位 → 审阅列出“正在重新切段”、轮询、建树 409，同一对话不能重复重试，run 离开审阅后到达的段不再写入；(4) 建树因目标被删退回审阅时前端还显示旧数据 → run 状态变化时重新取审阅；(5) 导入支线里的追问不经关闭 / 标好就进笔记 → 只有导入的轮次立即算素材，追问按提问支线的规则；(6) 估算不含归组，按估算设预算会在归组时停住 → 估算加上按批估的归组（每段对话按 3 段、每批读一份大纲额度），I1 的估算测试随之更新。
+- simplify：审阅的两个写接口不再重建整个审阅；生成 run 的 `waiting_jobs` / `Admission` 复用；卡片计数用 GROUP BY；对话列表与 `import_origin` 不读 `turns`；归组按批取段（LIMIT）；`estimate_tokens` 一处；apply 批量写卡片；`import_origin` 放到 `BranchDetail`；前端复用 `ProjectSelect`、统一的结算 hook（只刷新列表）、forest 只按数据重算。没做：两种 run 共用一个预算状态机（跨 `runs.py` 的大重构）；`placement` 改成真实列、去掉 `branches.import_segment_id` 与 `import_segments.branch_id` 的双向引用（改 §4 数据模型）；徽章从 path 读 provider（AGENTS 规则 5 以 provenance 为准）。
+- Codex：一条 High。长对话分几块读时只按一次输出额度准入 → 按块数给输出额度，先红后绿。没采纳的部分：并发切段任务各自准入可能略超预算——与生成 run（§5.1.1）同一机制，超出上限约为并发数 × 一次估算，spec §5.4 要求复用这套机制。
+- 留下的小问题（记入计划账本）：缺时间戳的导入轮次排序；取消时正在运行的归组仍写草稿；API 直接移动带子节点的提议节点不复查子树；0015 的外键未命名；审阅中的重试不受预算约束；清空节点的提议主题仍会建出空主题；审阅中不能取消；归组 prompt 里提议标题未包裹。
 
 **I3 知识卡片**
 - [ ] 卡片审核页、批量决定、`kb_propose` 路径与 tags、删除主题时的条目处理

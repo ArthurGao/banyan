@@ -229,7 +229,7 @@ async def admit(s: AsyncSession, run_id: uuid.UUID) -> Admission:
     if run.status == RunStatus.RUNNING:
         if await tokens_used(s, run_id) + int(run.estimate["tokens_per_node"]) > run.token_budget:
             run.status = RunStatus.BUDGET_EXHAUSTED  # nodes already running finish
-            await s.execute(_waiting_jobs(run_id).values(run_after=PARKED))
+            await s.execute(waiting_jobs(run_id).values(run_after=PARKED))
     await s.commit()
     return "go" if run.status == RunStatus.RUNNING else "wait"
 
@@ -266,11 +266,11 @@ async def change_run(
         run.status = RunStatus.CANCELLED
     if run.status == RunStatus.CANCELLED:
         # Jobs not yet taken are abandoned; a node already being explained finishes.
-        await s.execute(_waiting_jobs(run_id).values(status=JobStatus.DEAD, last_error="cancelled"))
+        await s.execute(waiting_jobs(run_id).values(status=JobStatus.DEAD, last_error="cancelled"))
     elif run.status == RunStatus.RUNNING:
-        await s.execute(_waiting_jobs(run_id).values(run_after=utcnow()))  # wake them
+        await s.execute(waiting_jobs(run_id).values(run_after=utcnow()))  # wake them
     else:
-        await s.execute(_waiting_jobs(run_id).values(run_after=PARKED))  # park them
+        await s.execute(waiting_jobs(run_id).values(run_after=PARKED))  # park them
     await s.commit()
     return run
 
@@ -292,7 +292,9 @@ async def _unexplained(s: AsyncSession, topic_id: uuid.UUID) -> list[uuid.UUID]:
     return [n for n in ordered if n not in explained]
 
 
-def _waiting_jobs(run_id: uuid.UUID) -> Update:
+def waiting_jobs(run_id: uuid.UUID) -> Update:
+    """The run's jobs not taken yet; generation and chat-import runs both key them by
+    `payload.run_id`."""
     return update(Job).where(
         Job.status == JobStatus.PENDING, Job.payload["run_id"].as_string() == str(run_id)
     )

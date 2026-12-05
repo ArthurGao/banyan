@@ -111,6 +111,7 @@ class RoleModel:
     # Multiplies every timeout of this role's calls, for a model known to be slower (the client
     # edition's Gemini through Antigravity CLI). Lives with the model, so a switch changes both.
     timeout_scale: float = 1.0
+    context: int = 200_000  # the model's context window in tokens (roles config `context`)
 
 
 class RoleClient:
@@ -134,8 +135,9 @@ class RoleClient:
             provider = config.providers[spec.provider]
             url = provider.url()
             models[role] = RoleModel(
-                spec.provider, spec.name, _build(provider, spec.name, url), url, timeout_scale
-            )
+                spec.provider, spec.name, _build(provider, spec.name, url), url, timeout_scale,
+                spec.context,
+            )  # fmt: skip
         return cls(models, timeout_s=timeout_s)
 
     def replace_with(self, other: "RoleClient") -> None:
@@ -158,6 +160,10 @@ class RoleClient:
     def timeout_s(self, role: Role) -> float:
         """How long a call of `role` may take (a stream given its own timeout scales that one)."""
         return self._timeout_s * self._model(role).timeout_scale
+
+    def context_tokens(self, role: Role) -> int:
+        """The context window of the model behind `role`, in tokens."""
+        return self._model(role).context
 
     def provenance(self, role: Role) -> str:
         m = self._model(role)

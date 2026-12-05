@@ -57,6 +57,7 @@ export function SourceRow({
   source,
   provenance,
   file,
+  origin,
   citations,
   usage,
 }: {
@@ -64,6 +65,8 @@ export function SourceRow({
   provenance?: string | null
   /** The imported document's name, for an imported explanation. */
   file?: string | null
+  /** An imported answer's provenance, which names the chat provider it came from (design §15). */
+  origin?: string | null
   citations: number
   usage?: { input: number; output: number } | null
 }) {
@@ -72,7 +75,7 @@ export function SourceRow({
   if (!source && !provenance && facts.length === 0) return null
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-      {source && <SourceBadge source={source} file={file ?? null} />}
+      {source && <SourceBadge source={source} file={file ?? null} provenance={origin ?? null} />}
       {facts.length > 0 && <span className="text-[13px] text-muted-foreground">{facts.join(' · ')}</span>}
       {provenance && (
         <span className="ml-auto min-w-0 truncate font-mono text-xs text-muted-foreground" title={provenance}>
@@ -194,7 +197,7 @@ export function AssistantMessage({
   const file = imported ? importedFile(message.path) : null
   return (
     <article data-message={message.id} data-source={message.source ?? undefined}>
-      <SourceRow source={message.source} provenance={imported ? null : message.provenance} file={file} citations={citations.length} />
+      <SourceRow source={message.source} provenance={imported ? null : message.provenance} origin={imported ? message.provenance : null} file={file} citations={citations.length} />
       <Markdown text={message.content_md} />
       <ProvenanceCard citations={citations} path={message.path}>
         {/* A replaced answer takes no more feedback. */}

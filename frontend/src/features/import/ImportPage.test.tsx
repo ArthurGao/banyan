@@ -151,3 +151,57 @@ test('conversations that could not be read are listed, folded', async () => {
   expect(details.open).toBe(false)
   expect(within(details).getByText('Broken one — no visible messages')).toBeInTheDocument()
 })
+
+test('start sends the budget and shows progress', async () => {
+  let started = false
+  const running: ImportRunOut = {
+    ...RUN, status: 'segmenting', token_budget: 80000, tokens_used: 0,
+    progress: { conversations: 2, segmented: 1, failed: 0, batches: 0, grouped: 0 },
+  }  // prettier-ignore
+  const calls = mockApi({
+    'GET /v1/imports/chats': () => json([{ ...RUN, conversations: null }]),
+    'GET /v1/imports/chats/run-1': () => json(started ? running : RUN),
+    'PATCH /v1/imports/chats/run-1': () => {
+      started = true
+      return json(running)
+    },
+  })
+  renderWithApp(<ImportPage />, '/import')
+  const budget = await screen.findByLabelText('Token budget')
+  expect(budget).toHaveValue(500000)
+  await userEvent.clear(budget)
+  await userEvent.type(budget, '80000')
+  await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByText('1 of 2 conversations segmented')).toBeInTheDocument()
+  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ action: 'start', token_budget: 80000 }])
+})
+
+test('a run in review opens the review tab', async () => {
+  mockApi({
+    'GET /v1/imports/chats': () => json([]),
+    'GET /v1/imports/chats/run-1': () => json({ ...RUN, status: 'review' }),
+    'GET /v1/imports/chats/run-1/review': () =>
+      json({ topics: [], drafts: [], draft_nodes: [], segments: [], failed_conversations: [], retrying: [], stale: 0, apply_failed: false }),
+  })
+  renderWithApp(<ImportPage />, '/import?run=run-1')
+  const review = await screen.findByRole('tab', { name: 'Review' })
+  expect(review).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('tab', { name: 'Selection and progress' })).toHaveAttribute('aria-selected', 'false')
+})
+
+test('the review tab is disabled before the run reaches review', async () => {
+  mockApi({ 'GET /v1/imports/chats': () => json([]), 'GET /v1/imports/chats/run-1': () => json(RUN) })
+  renderWithApp(<ImportPage />, '/import?run=run-1')
+  expect(await screen.findByRole('tab', { name: 'Review' })).toBeDisabled()
+})
+
+test('a built run stays on the review tab, where its topics are linked', async () => {
+  mockApi({
+    'GET /v1/imports/chats': () => json([]),
+    'GET /v1/imports/chats/run-1': () => json({ ...RUN, status: 'done', finished: true }),
+    'GET /v1/imports/chats/run-1/review': () =>
+      json({ topics: [], drafts: [], draft_nodes: [], segments: [], failed_conversations: [], retrying: [], stale: 0, apply_failed: false }),
+  })
+  renderWithApp(<ImportPage />, '/import?run=run-1')
+  expect(await screen.findByRole('link', { name: 'Open your topics' })).toBeInTheDocument()
+})

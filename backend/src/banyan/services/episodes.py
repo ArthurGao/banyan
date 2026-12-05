@@ -1,5 +1,6 @@
-"""A question branch goes to steward as an episode (design §8.2, §8.5): the turns after the
-branch's watermark plus the learning state, once the branch is closed or holds enough new turns.
+"""A question branch (or an imported one, design §15) goes to steward as an episode (design
+§8.2, §8.5): the turns after the branch's watermark plus the learning state, once the branch is
+closed or holds enough new turns.
 Run by the worker (AGENTS.md rule 6); the key comes from the last message sent, so a retry
 replays steward's first answer."""
 
@@ -11,6 +12,8 @@ from banyan.models import Branch, BranchKind, MessageRole
 from banyan.services import branches, learning_state
 from banyan.steward import EpisodeMessage, StewardClient
 
+# Branches the learner asks in; an imported one's own turns are before its watermark (§15).
+ASKED_IN = (BranchKind.QUESTION, BranchKind.IMPORTED)
 MAX_MESSAGES = 100  # steward's EpisodeCreate limit, the learning state included
 MAX_CHARS = 20_000  # per message
 
@@ -22,7 +25,7 @@ async def submit(
     """True when an episode went to steward."""
     async with sessions() as s:
         branch = await s.get(Branch, branch_id)
-        if branch is None or branch.kind != BranchKind.QUESTION:
+        if branch is None or branch.kind not in ASKED_IN:
             return False
         new = await branches.unsent(s, branch)
         asked = sum(1 for m in new if m.role == MessageRole.USER)

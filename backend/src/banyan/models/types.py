@@ -11,6 +11,8 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
 Json = JSON().with_variant(JSONB(), "postgresql")
+# The same, but Python None is SQL NULL (not JSON `null`), so `IS NULL` finds it.
+NullableJson = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
 # `text[]` on PostgreSQL, a JSON list elsewhere.
 StrList = JSON().with_variant(ARRAY(Text), "postgresql")
 

@@ -127,3 +127,18 @@ test('a question whose answer was stopped can be answered again from the page', 
   // The question is not asked a second time.
   expect(screen.getAllByText('Why pods?', { selector: 'p, li, div' }).filter((el) => el.closest('ol'))).toHaveLength(1)
 })
+
+test('an imported branch names its chat and links to the rest of it', async () => {
+  const origin = {
+    provider: 'chatgpt', conversation_title: 'Rust chat', started_at: '2025-03-01T10:00:00Z',
+    others: [{ branch_id: 'b7', node_id: 'n3', topic_id: 't1', title: 'Lifetimes' }],
+  }  // prettier-ignore
+  mockApi({
+    'GET /v1/branches/b1': () => json({ branch: { ...branch, kind: 'imported' }, import_origin: origin, messages: [message('m1', 'user', 'Why pods?')] }),
+    'GET /v1/branches/b1/messages/latest': () => json(null),
+  })
+  renderBranch()
+  expect(await screen.findByText(/Imported from ChatGPT · “Rust chat”/)).toBeInTheDocument()
+  const link = screen.getByRole('link', { name: 'Lifetimes' })
+  expect(link).toHaveAttribute('href', '/topics/t1/nodes/n3/branches/b7')
+})

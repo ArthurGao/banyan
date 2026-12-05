@@ -32,7 +32,9 @@ LABELS: dict[Cli, str] = {"claude": "Claude", "codex": "ChatGPT (Codex)", "gemin
 TIMEOUT_SCALE: dict[Cli, float] = {"claude": 1.0, "codex": 1.0, "gemini": 3.0}
 CHOICE_FILE = "llm.json"
 PROVIDER = "aicli"
-STRONG_ROLES = frozenset({Role.OUTLINE_GENERATE, Role.NODE_EXPLAIN, Role.ANSWER_COMPOSE})
+STRONG_ROLES = frozenset(
+    {Role.OUTLINE_GENERATE, Role.NODE_EXPLAIN, Role.ANSWER_COMPOSE, Role.IMPORT_GROUP}
+)
 CONTEXT = 200_000  # what Banyan assumes of every CLI's models (prompt budgets stay far below)
 # A model name reaches a CLI's command line (lite-aicli passes only these characters too).
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")

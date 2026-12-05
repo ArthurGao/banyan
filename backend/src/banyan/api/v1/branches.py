@@ -5,8 +5,15 @@ from sse_starlette import EventSourceResponse
 
 from banyan.api import sse
 from banyan.api.deps import AnswerRuntime, Session
-from banyan.api.schemas import AskBody, BranchDetail, BranchOut, BranchPatch, MessageOut
-from banyan.services import answers, branches
+from banyan.api.schemas import (
+    AskBody,
+    BranchDetail,
+    BranchOut,
+    BranchPatch,
+    ImportOriginOut,
+    MessageOut,
+)
+from banyan.services import answers, branches, chat_import_review
 
 router = APIRouter(tags=["branches"])
 
@@ -15,8 +22,12 @@ router = APIRouter(tags=["branches"])
 async def get_branch(branch_id: uuid.UUID, s: Session) -> BranchDetail:
     branch = await branches.get_branch(s, branch_id)
     messages = await branches.done_messages(s, branch_id)
+    origin = await chat_import_review.import_origin(s, branch)
     return BranchDetail(
         branch=BranchOut.model_validate(branch),
+        import_origin=ImportOriginOut.model_validate(origin, from_attributes=True)
+        if origin
+        else None,
         messages=[MessageOut.model_validate(m) for m in messages],
     )
 

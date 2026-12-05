@@ -212,3 +212,37 @@ async def test_answering_the_last_sent_turn_again_does_not_resend_the_branch(
     await run_episodes(ctx)
     # Only what is new since the first episode: the corrected answer, not the whole branch.
     assert texts(steward.episodes[1]) == [("assistant", "Answer 4, corrected.")]
+
+
+async def test_follow_ups_in_an_imported_branch_are_episodes_but_imported_turns_are_not(
+    db: Sessions,
+) -> None:
+    """An imported branch (design §15) can be asked in; steward hears only what follows the
+    import, never the imported turns."""
+    from datetime import timedelta
+
+    from banyan.models import BranchKind, MessageRole, MessageStatus
+    from banyan.services import chat_import_apply, episodes
+    from tests.integration.chat_import_seed import seed_review
+
+    review = await seed_review(db)
+    async with db() as s:
+        await chat_import_apply.request_apply(s, review.run.id, project_id=None)
+    async with db() as s:
+        await chat_import_apply.apply_run(s, review.run.id)
+    (branch,) = [b for b in await rows(db, Branch) if b.node_id == review.node.id]
+    assert branch.kind == BranchKind.IMPORTED
+    steward = FakeSteward()
+    assert await episodes.submit(db, steward, branch.id, user_id="u", every=1) is False
+    last = max(m.created_at for m in await rows(db, Message))
+    async with db() as s, s.begin():
+        for i, (role, text) in enumerate(
+            ((MessageRole.USER, "Follow-up?"), (MessageRole.ASSISTANT, "Answer."))
+        ):
+            s.add(Message(
+                branch_id=branch.id, role=role, status=MessageStatus.DONE, content_md=text,
+                created_at=last + timedelta(minutes=i + 1),
+            ))  # fmt: skip
+    assert await episodes.submit(db, steward, branch.id, user_id="u", every=1) is True
+    (episode,) = steward.episodes
+    assert texts(episode) == [("user", "Follow-up?"), ("assistant", "Answer.")]

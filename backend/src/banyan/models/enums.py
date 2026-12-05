@@ -51,11 +51,13 @@ class NodeOrigin(StrEnum):
     USER = "user"
     PREREQUISITE = "prerequisite"
     QUESTION = "question"
+    IMPORT = "import"  # made by applying a chat import (design §15)
 
 
 class BranchKind(StrEnum):
     MAIN = "main"
     QUESTION = "question"
+    IMPORTED = "imported"  # a segment of an imported conversation (design §15)
 
 
 class MessageRole(StrEnum):
@@ -108,6 +110,9 @@ class JobKind(StrEnum):
     EPISODE_SUBMIT = "episode_submit"
     EXPORT_RENDER = "export_render"
     BRANCH_COMPRESS = "branch_compress"
+    IMPORT_SEGMENT = "import_segment"
+    IMPORT_GROUP = "import_group"
+    IMPORT_APPLY = "import_apply"
 
 
 class JobStatus(StrEnum):
@@ -158,3 +163,15 @@ class ImportRunStatus(StrEnum):
 
 
 FINISHED_IMPORT = (ImportRunStatus.DONE, ImportRunStatus.CANCELLED, ImportRunStatus.FAILED)
+
+
+class ImportCardStatus(StrEnum):
+    """A knowledge card from a chat import (design §15): `draft` until its segment is imported,
+    then `pending` until the learner decides (I3)."""
+
+    DRAFT = "draft"
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    PROPOSED = "proposed"
+    FAILED = "failed"

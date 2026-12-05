@@ -37,12 +37,12 @@ async def node_branches(s: AsyncSession, node_id: uuid.UUID) -> list[Branch]:
 
 
 async def topic_branches(s: AsyncSession, topic_id: uuid.UUID) -> list[Branch]:
-    """The question branches under the topic's nodes, oldest first (the outline pane, design
-    §11.2); a node's `main` branch is its explanation, not a branch to list."""
+    """The question and imported branches under the topic's nodes, oldest first (the outline
+    pane, design §11.2, §15); a node's `main` branch is its explanation, not a branch to list."""
     rows = await s.scalars(
         select(Branch)
         .join(Node, Node.id == Branch.node_id)
-        .where(Node.topic_id == topic_id, Branch.kind == BranchKind.QUESTION)
+        .where(Node.topic_id == topic_id, Branch.kind != BranchKind.MAIN)
         .options(defer(Branch.summary_md))  # can be long; a listing does not show it
         .order_by(Branch.created_at, Branch.id)
     )

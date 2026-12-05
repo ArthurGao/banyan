@@ -75,7 +75,8 @@ function NodeView({ nodeId }: { nodeId: string }) {
   if (node.error) return <QueryError error={node.error} onRetry={() => void node.refetch()} />
   const { explanation } = node.data
   const n = node.data.node
-  const questions = node.data.branches.filter((b) => b.kind === 'question')
+  // Question branches and branches imported from chats (design §15); `main` is the explanation.
+  const questions = node.data.branches.filter((b) => b.kind !== 'main')
   const markAs: NodeStatus = n.status === 'done' ? 'learning' : 'done'
 
   return (

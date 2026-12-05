@@ -200,6 +200,7 @@ def test_background_jobs_leave_a_slot_for_the_learner() -> None:
 
     assert client.worker_slots == MAX_CONCURRENCY - 1
     assert client.bulk_concurrency <= client.worker_slots
+    assert client.chat_import_concurrency == 1 == MAX_CONCURRENCY - 1  # one conversation at a time
     lower = start.client_settings(base.model_copy(update={"worker_slots": 1}))
     assert lower.worker_slots == 1  # a lower value from banyan.env is kept
 

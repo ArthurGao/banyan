@@ -17,6 +17,7 @@ class CallContext:
     message_id: uuid.UUID | None = None
     path_kind: str | None = None
     generation_run_id: uuid.UUID | None = None
+    import_run_id: uuid.UUID | None = None  # a chat import's calls (design §15)
 
 
 @dataclass(frozen=True)
